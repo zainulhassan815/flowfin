@@ -1,0 +1,72 @@
+import com.flowfin.core.model.CaptureRuleId;
+import com.flowfin.core.model.CategoryId;
+import com.flowfin.core.model.EnvelopeId;
+import kotlinx.datetime.Instant;
+
+-- What the app has learned from what the user confirmed: messages matching this
+-- (a sender, a payee pattern, an amount band) are filed under this category and
+-- budget. `confirmations` counts unchanged confirmations; past a threshold the
+-- user is offered auto-filing, and a single correction turns it back off.
+
+CREATE TABLE capture_rules (
+  id                BLOB    AS CaptureRuleId NOT NULL PRIMARY KEY,
+  sender            TEXT,
+  payee_pattern     TEXT,
+  min_amount_minor  INTEGER,
+  max_amount_minor  INTEGER,
+  category_id       BLOB    AS CategoryId             REFERENCES categories(id) ON DELETE SET NULL,
+  envelope_id       BLOB    AS EnvelopeId             REFERENCES envelopes(id)  ON DELETE SET NULL,
+  confirmations     INTEGER                  NOT NULL DEFAULT 0,
+  auto_file         INTEGER                  NOT NULL DEFAULT 0,
+  last_corrected_at INTEGER AS Instant,
+  created_at        INTEGER AS Instant       NOT NULL,
+  updated_at        INTEGER AS Instant       NOT NULL,
+  CHECK (sender IS NOT NULL OR payee_pattern IS NOT NULL),
+  CHECK (min_amount_minor IS NULL OR max_amount_minor IS NULL OR min_amount_minor <= max_amount_minor),
+  CHECK (auto_file IN (0, 1)),
+  CHECK (confirmations >= 0)
+);
+
+CREATE INDEX capture_rules_sender ON capture_rules(sender) WHERE sender IS NOT NULL;
+
+insert:
+INSERT INTO capture_rules (
+  id, sender, payee_pattern, min_amount_minor, max_amount_minor, category_id, envelope_id,
+  confirmations, auto_file, last_corrected_at, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, ?, ?);
+
+selectAll:
+SELECT * FROM capture_rules ORDER BY confirmations DESC, created_at;
+
+selectById:
+SELECT * FROM capture_rules WHERE id = ?;
+
+confirmed:
+UPDATE capture_rules
+SET confirmations = confirmations + 1,
+    updated_at    = :updatedAt
+WHERE id = :id;
+
+-- A correction resets trust: back to counting, and no auto-filing.
+corrected:
+UPDATE capture_rules
+SET category_id       = :categoryId,
+    envelope_id       = :envelopeId,
+    confirmations     = 0,
+    auto_file         = 0,
+    last_corrected_at = :correctedAt,
+    updated_at        = :correctedAt
+WHERE id = :id;
+
+setAutoFile:
+UPDATE capture_rules
+SET auto_file  = :autoFile,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+-- The global "stop filing for me" switch.
+disableAllAutoFile:
+UPDATE capture_rules SET auto_file = 0, updated_at = :updatedAt WHERE auto_file = 1;
+
+delete:
+DELETE FROM capture_rules WHERE id = ?;

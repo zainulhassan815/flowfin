@@ -1,0 +1,61 @@
+import com.flowfin.core.model.AccountId;
+import com.flowfin.core.model.CaptureId;
+import com.flowfin.core.model.CheckpointId;
+import com.flowfin.core.model.CheckpointSource;
+import kotlinx.datetime.Instant;
+
+-- What an account actually held at a moment, according to someone other than the
+-- ledger: the balance a bank prints at the end of an SMS, or a cash count. These
+-- only observe. A checkpoint never sets a balance; a difference is fixed with an
+-- explicit row (a found transaction, an expense, an ADJUSTMENT), so history always
+-- explains the number.
+
+CREATE TABLE balance_checkpoints (
+  id            BLOB    AS CheckpointId     NOT NULL PRIMARY KEY,
+  account_id    BLOB    AS AccountId        NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  observed_at   INTEGER AS Instant          NOT NULL,
+  balance_minor INTEGER                     NOT NULL,
+  source        TEXT    AS CheckpointSource NOT NULL,
+  capture_id    BLOB    AS CaptureId                 REFERENCES captures(id) ON DELETE SET NULL,
+  resolved_at   INTEGER AS Instant,
+  created_at    INTEGER AS Instant          NOT NULL,
+  CHECK (source IN ('CAPTURE', 'COUNT')),
+  CHECK (source = 'CAPTURE' OR capture_id IS NULL)
+);
+
+CREATE INDEX checkpoints_account ON balance_checkpoints(account_id, observed_at DESC);
+
+insert:
+INSERT INTO balance_checkpoints (
+  id, account_id, observed_at, balance_minor, source, capture_id, resolved_at, created_at
+) VALUES (?, ?, ?, ?, ?, ?, NULL, ?);
+
+latestForAccount:
+SELECT * FROM balance_checkpoints WHERE account_id = ? ORDER BY observed_at DESC LIMIT 1;
+
+-- The two most recent unresolved observations — a difference is flagged only when
+-- consecutive checkpoints agree on it.
+recentUnresolved:
+SELECT *
+FROM balance_checkpoints
+WHERE account_id = ? AND resolved_at IS NULL
+ORDER BY observed_at DESC
+LIMIT 2;
+
+-- The ledger's balance for one account as of an instant, to compare against a
+-- checkpoint. Same rule as Accounts.balance, bounded above by :asOf.
+ledgerBalanceAt:
+SELECT
+  a.opening_balance_minor
+    + COALESCE((SELECT SUM(amount_minor) FROM transactions
+                WHERE to_account_id = a.id AND recorded_at >= a.opening_balance_at AND recorded_at <= :asOf), 0)
+    - COALESCE((SELECT SUM(amount_minor) FROM transactions
+                WHERE from_account_id = a.id AND recorded_at >= a.opening_balance_at AND recorded_at <= :asOf), 0)
+    AS balance_minor
+FROM accounts a
+WHERE a.id = :accountId;
+
+resolveUpTo:
+UPDATE balance_checkpoints
+SET resolved_at = :resolvedAt
+WHERE account_id = :accountId AND observed_at <= :upTo AND resolved_at IS NULL;

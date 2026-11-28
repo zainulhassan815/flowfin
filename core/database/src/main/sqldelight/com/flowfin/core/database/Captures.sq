@@ -1,0 +1,101 @@
+import com.flowfin.core.model.AccountId;
+import com.flowfin.core.model.CaptureChannel;
+import com.flowfin.core.model.CaptureId;
+import com.flowfin.core.model.CaptureStatus;
+import com.flowfin.core.model.CategoryId;
+import com.flowfin.core.model.GroupId;
+import com.flowfin.core.model.TransactionKind;
+import kotlinx.datetime.Instant;
+
+-- Everything the app heard about money — a bank SMS, a wallet notification, a
+-- receipt, shared text, an imported row — whatever became of it. A draft is a
+-- capture with status DRAFT; nothing here counts toward a balance until it's
+-- filed, which writes ledger rows under this capture's `group_id`.
+--
+-- One signal can become several rows (a bill split, a withdrawal and its fee),
+-- and several signals can be one row (an SMS and an app notification for the
+-- same payment), so captures point at a ledger *group*, never at a row.
+--
+-- `raw_text` is purged after 90 days; the parsed fields and `content_hash` stay,
+-- so a re-imported message is still recognised as a duplicate.
+
+CREATE TABLE captures (
+  id                     BLOB    AS CaptureId       NOT NULL PRIMARY KEY,
+  group_id               BLOB    AS GroupId         NOT NULL,
+  channel                TEXT    AS CaptureChannel  NOT NULL,
+  sender                 TEXT,
+  occurred_at            INTEGER AS Instant         NOT NULL,
+  raw_text               TEXT,
+  content_hash           BLOB                       NOT NULL,
+  external_ref           TEXT,
+  account_id             BLOB    AS AccountId                REFERENCES accounts(id)   ON DELETE SET NULL,
+  reported_balance_minor INTEGER,
+  proposed_kind          TEXT    AS TransactionKind,
+  proposed_amount_minor  INTEGER,
+  proposed_payee         TEXT,
+  proposed_category_id   BLOB    AS CategoryId               REFERENCES categories(id) ON DELETE SET NULL,
+  confidence             INTEGER,
+  status                 TEXT    AS CaptureStatus   NOT NULL,
+  created_at             INTEGER AS Instant         NOT NULL,
+  updated_at             INTEGER AS Instant         NOT NULL,
+  CHECK (channel IN ('SMS', 'NOTIFICATION', 'RECEIPT', 'SHARE', 'IMPORT')),
+  CHECK (status IN ('DRAFT', 'FILED', 'DISMISSED', 'DUPLICATE', 'IGNORED')),
+  CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 100),
+  CHECK (proposed_amount_minor IS NULL OR proposed_amount_minor > 0)
+);
+
+-- The same message arriving twice on one channel is one capture.
+CREATE UNIQUE INDEX captures_hash  ON captures(channel, content_hash);
+CREATE INDEX captures_ref          ON captures(external_ref) WHERE external_ref IS NOT NULL;
+CREATE INDEX captures_drafts       ON captures(occurred_at DESC) WHERE status = 'DRAFT';
+CREATE INDEX captures_group        ON captures(group_id);
+CREATE INDEX captures_account_time ON captures(account_id, occurred_at);
+
+insert:
+INSERT INTO captures (
+  id, group_id, channel, sender, occurred_at, raw_text, content_hash, external_ref,
+  account_id, reported_balance_minor, proposed_kind, proposed_amount_minor,
+  proposed_payee, proposed_category_id, confidence, status, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectById:
+SELECT * FROM captures WHERE id = ?;
+
+-- The inbox, newest first.
+selectDrafts:
+SELECT * FROM captures WHERE status = 'DRAFT' ORDER BY occurred_at DESC;
+
+countDrafts:
+SELECT COUNT(*) FROM captures WHERE status = 'DRAFT';
+
+findByHash:
+SELECT * FROM captures WHERE channel = :channel AND content_hash = :contentHash;
+
+findByRef:
+SELECT * FROM captures WHERE external_ref = ?;
+
+-- Candidates for "the same payment from another channel": same account and
+-- amount, close in time. The caller applies the reported-balance tie-break.
+findNear:
+SELECT *
+FROM captures
+WHERE account_id = :accountId
+  AND proposed_amount_minor = :amountMinor
+  AND occurred_at BETWEEN :from AND :to;
+
+byGroup:
+SELECT * FROM captures WHERE group_id = ? ORDER BY occurred_at;
+
+-- File, dismiss, mark duplicate, or (on undo) send back to DRAFT.
+setStatus:
+UPDATE captures
+SET status     = :status,
+    group_id   = :groupId,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+-- Privacy: drop the raw text of old messages, keeping what was parsed from them.
+purgeRawTextBefore:
+UPDATE captures
+SET raw_text = NULL
+WHERE raw_text IS NOT NULL AND occurred_at < :before;

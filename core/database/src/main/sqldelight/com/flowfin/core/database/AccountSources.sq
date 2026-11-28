@@ -1,0 +1,39 @@
+import com.flowfin.core.model.AccountId;
+import com.flowfin.core.model.AccountSourceId;
+import com.flowfin.core.model.CaptureChannel;
+
+-- Which messages belong to which account: an SMS sender id or an app package,
+-- plus the last digits a message quotes when it carries them. Asked once, the
+-- first time a sender shows up, and remembered. Two accounts at one bank are told
+-- apart by `mask`.
+
+CREATE TABLE account_sources (
+  id         BLOB AS AccountSourceId NOT NULL PRIMARY KEY,
+  account_id BLOB AS AccountId       NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  channel    TEXT AS CaptureChannel  NOT NULL,
+  sender     TEXT                    NOT NULL,
+  mask       TEXT,
+  CHECK (channel IN ('SMS', 'NOTIFICATION'))
+);
+
+-- A NULL mask means "any message from this sender"; SQLite treats NULLs as
+-- distinct in a UNIQUE index, so the COALESCE keeps one catch-all per sender.
+CREATE UNIQUE INDEX account_sources_key ON account_sources(channel, sender, COALESCE(mask, ''));
+CREATE INDEX account_sources_account    ON account_sources(account_id);
+
+insert:
+INSERT INTO account_sources (id, account_id, channel, sender, mask) VALUES (?, ?, ?, ?, ?);
+
+-- An exact mask match wins over the sender's catch-all.
+findAccount:
+SELECT account_id
+FROM account_sources
+WHERE channel = :channel AND sender = :sender AND (mask = :mask OR mask IS NULL)
+ORDER BY mask IS NULL
+LIMIT 1;
+
+byAccount:
+SELECT * FROM account_sources WHERE account_id = ?;
+
+delete:
+DELETE FROM account_sources WHERE id = ?;

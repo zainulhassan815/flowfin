@@ -17,6 +17,18 @@ DELETE FROM debts;
 deleteAllAssignments:
 DELETE FROM assignments;
 
+deleteAllCaptureData:
+DELETE FROM captures;
+
+deleteAllAttachments:
+DELETE FROM attachments;
+
+deleteAllCaptureRules:
+DELETE FROM capture_rules;
+
+deleteAllFavourites:
+DELETE FROM favourites;
+
 deleteAllEnvelopes:
 DELETE FROM envelopes;
 

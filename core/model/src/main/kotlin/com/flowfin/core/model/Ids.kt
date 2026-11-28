@@ -29,6 +29,18 @@ import kotlin.uuid.Uuid
 
 @JvmInline value class AssignmentId(val value: Uuid)
 
+@JvmInline value class CaptureId(val value: Uuid)
+
+@JvmInline value class AccountSourceId(val value: Uuid)
+
+@JvmInline value class CheckpointId(val value: Uuid)
+
+@JvmInline value class CaptureRuleId(val value: Uuid)
+
+@JvmInline value class AttachmentId(val value: Uuid)
+
+@JvmInline value class FavouriteId(val value: Uuid)
+
 /** Ties ledger rows written as one operation. A row on its own is its own group. */
 @JvmInline value class GroupId(val value: Uuid)
 

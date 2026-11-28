@@ -36,3 +36,12 @@ enum class RecurringKind { INCOME, EXPENSE, ASSIGN }
 
 /** How a ledger row got there. */
 enum class TransactionSource { MANUAL, CAPTURE, RECURRING, IMPORT, SYSTEM }
+
+/** Where a captured signal came from. */
+enum class CaptureChannel { SMS, NOTIFICATION, RECEIPT, SHARE, IMPORT }
+
+/** What became of a capture. A DRAFT waits for the user; FILED wrote ledger rows. */
+enum class CaptureStatus { DRAFT, FILED, DISMISSED, DUPLICATE, IGNORED }
+
+/** Who reported a balance checkpoint: a captured message, or the user counting cash. */
+enum class CheckpointSource { CAPTURE, COUNT }

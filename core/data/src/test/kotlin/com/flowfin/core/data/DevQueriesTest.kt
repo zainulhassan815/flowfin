@@ -62,6 +62,10 @@ class DevQueriesTest {
 
     // Mirrors DevReset.wipeAll.
     db.devQueries.transaction {
+      db.devQueries.deleteAllCaptureData()
+      db.devQueries.deleteAllAttachments()
+      db.devQueries.deleteAllCaptureRules()
+      db.devQueries.deleteAllFavourites()
       db.devQueries.deleteAllTransactions()
       db.devQueries.deleteAllAssignments()
       db.devQueries.deleteAllRecurring()

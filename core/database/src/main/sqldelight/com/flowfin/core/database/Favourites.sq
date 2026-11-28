@@ -1,0 +1,46 @@
+import com.flowfin.core.model.AccountId;
+import com.flowfin.core.model.CategoryId;
+import com.flowfin.core.model.EnvelopeId;
+import com.flowfin.core.model.FavouriteId;
+import com.flowfin.core.model.TransactionKind;
+import kotlinx.datetime.Instant;
+
+-- One-tap entries for things logged every day ("Chai · Rs 50 · Cash"). A favourite
+-- is the fields of an entry; tapping it records one. With no amount it opens the
+-- form on the keypad instead ("Rickshaw · Cash · ?").
+
+CREATE TABLE favourites (
+  id              BLOB    AS FavouriteId     NOT NULL PRIMARY KEY,
+  name            TEXT                       NOT NULL,
+  kind            TEXT    AS TransactionKind NOT NULL,
+  from_account_id BLOB    AS AccountId                REFERENCES accounts(id)   ON DELETE CASCADE,
+  to_account_id   BLOB    AS AccountId                REFERENCES accounts(id)   ON DELETE CASCADE,
+  category_id     BLOB    AS CategoryId               REFERENCES categories(id) ON DELETE SET NULL,
+  envelope_id     BLOB    AS EnvelopeId               REFERENCES envelopes(id)  ON DELETE SET NULL,
+  amount_minor    INTEGER,
+  note            TEXT,
+  display_order   INTEGER                    NOT NULL DEFAULT 0,
+  created_at      INTEGER AS Instant         NOT NULL,
+  updated_at      INTEGER AS Instant         NOT NULL,
+  CHECK (amount_minor IS NULL OR amount_minor > 0),
+  CHECK (
+    (kind = 'EXPENSE'  AND from_account_id IS NOT NULL AND to_account_id IS NULL)
+    OR (kind = 'INCOME'   AND from_account_id IS NULL     AND to_account_id IS NOT NULL AND envelope_id IS NULL)
+    OR (kind = 'TRANSFER' AND from_account_id IS NOT NULL AND to_account_id IS NOT NULL AND category_id IS NULL)
+  )
+);
+
+insert:
+INSERT INTO favourites (
+  id, name, kind, from_account_id, to_account_id, category_id, envelope_id,
+  amount_minor, note, display_order, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAll:
+SELECT * FROM favourites ORDER BY display_order, created_at;
+
+setOrder:
+UPDATE favourites SET display_order = :displayOrder, updated_at = :updatedAt WHERE id = :id;
+
+delete:
+DELETE FROM favourites WHERE id = ?;

@@ -16,6 +16,11 @@ internal class DevReset(
 ) {
   suspend fun wipeAll() = withContext(dispatcher) {
     db.devQueries.transaction {
+      // Checkpoints and account sources go with their accounts (ON DELETE CASCADE).
+      db.devQueries.deleteAllCaptureData()
+      db.devQueries.deleteAllAttachments()
+      db.devQueries.deleteAllCaptureRules()
+      db.devQueries.deleteAllFavourites()
       db.devQueries.deleteAllTransactions()
       db.devQueries.deleteAllAssignments()
       db.devQueries.deleteAllRecurring()

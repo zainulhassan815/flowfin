@@ -3,7 +3,16 @@ package com.flowfin.core.database
 import app.cash.sqldelight.ColumnAdapter
 import app.cash.sqldelight.EnumColumnAdapter
 import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.AccountSourceId
 import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.AttachmentId
+import com.flowfin.core.model.CaptureChannel
+import com.flowfin.core.model.CaptureId
+import com.flowfin.core.model.CaptureRuleId
+import com.flowfin.core.model.CaptureStatus
+import com.flowfin.core.model.CheckpointId
+import com.flowfin.core.model.CheckpointSource
+import com.flowfin.core.model.FavouriteId
 import com.flowfin.core.model.AssignmentId
 import com.flowfin.core.model.Cadence
 import com.flowfin.core.model.CategoryId
@@ -41,6 +50,12 @@ val RecurringScheduleIdAdapter = idAdapter(::RecurringScheduleId)  { it.value }
 val EnvelopeIdAdapter          = idAdapter(::EnvelopeId)           { it.value }
 val AssignmentIdAdapter        = idAdapter(::AssignmentId)         { it.value }
 val GroupIdAdapter             = idAdapter(::GroupId)              { it.value }
+val CaptureIdAdapter           = idAdapter(::CaptureId)            { it.value }
+val AccountSourceIdAdapter     = idAdapter(::AccountSourceId)      { it.value }
+val CheckpointIdAdapter        = idAdapter(::CheckpointId)         { it.value }
+val CaptureRuleIdAdapter       = idAdapter(::CaptureRuleId)        { it.value }
+val AttachmentIdAdapter        = idAdapter(::AttachmentId)         { it.value }
+val FavouriteIdAdapter         = idAdapter(::FavouriteId)          { it.value }
 
 val AccountSubtypeAdapter  = EnumColumnAdapter<AccountSubtype>()
 val CategoryScopeAdapter   = EnumColumnAdapter<CategoryScope>()
@@ -51,6 +66,9 @@ val CadenceAdapter         = EnumColumnAdapter<Cadence>()
 val TransactionKindAdapter = EnumColumnAdapter<TransactionKind>()
 val TransactionSourceAdapter = EnumColumnAdapter<TransactionSource>()
 val RecurringKindAdapter   = EnumColumnAdapter<RecurringKind>()
+val CaptureChannelAdapter  = EnumColumnAdapter<CaptureChannel>()
+val CaptureStatusAdapter   = EnumColumnAdapter<CaptureStatus>()
+val CheckpointSourceAdapter = EnumColumnAdapter<CheckpointSource>()
 
 val FiledByAdapter: ColumnAdapter<FiledBy, String> = object : ColumnAdapter<FiledBy, String> {
   override fun decode(databaseValue: String): FiledBy = FiledBy(databaseValue)
