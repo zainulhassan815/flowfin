@@ -3,8 +3,10 @@ package com.flowfin.feature.accounts
 import app.cash.turbine.test
 import com.flowfin.core.domain.usecase.ObserveBudgetStatus
 import com.flowfin.core.model.AccountBalance
-import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.EnvelopeBalance
+import com.flowfin.core.model.EnvelopeId
+import com.flowfin.core.model.RecurringKind
+import com.flowfin.core.ui.CardId
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Recurrence
 import com.flowfin.core.model.RecurringSchedule
@@ -35,27 +37,20 @@ class AccountsListViewModelTest {
 
   private fun viewModel(
     balances: List<AccountBalance>,
-    spend: Map<AccountId, Money> = emptyMap(),
-    spendThisMonth: Map<AccountId, Money>? = null,
+    budgets: List<EnvelopeBalance> = emptyList(),
+    spend: Map<EnvelopeId, Money> = emptyMap(),
+    spendThisMonth: Map<EnvelopeId, Money>? = null,
     schedules: List<RecurringSchedule> = emptyList(),
-  ): AccountsListViewModel {
-    val accounts = FakeAccountRepository(balances = balances)
-    val transactions = FakeTransactionRepository(
-      expenseByAccount = spend,
-      expenseThisMonth = spendThisMonth,
-    )
-    return AccountsListViewModel(
-      accounts,
-      ObserveBudgetStatus(
-        accounts,
-        transactions,
-        FakeRecurringRepository(active = schedules),
-        Clock.System,
-        TimeZone.UTC,
-      ),
-      MoneyFormatter(),
-    )
-  }
+  ): AccountsListViewModel = AccountsListViewModel(
+    FakeAccountRepository(balances = balances),
+    ObserveBudgetStatus(
+      FakeEnvelopeRepository(balances = budgets, spent = spend, spentThisMonth = spendThisMonth),
+      FakeRecurringRepository(active = schedules),
+      Clock.System,
+      TimeZone.UTC,
+    ),
+    MoneyFormatter(),
+  )
 
   @Test
   fun `no accounts yields the empty state`() = runTest {
@@ -65,21 +60,33 @@ class AccountsListViewModelTest {
   }
 
   @Test
-  fun `an unfunded envelope is measured against its lifetime funding`() = runTest {
-    val bank = account("Bank", AccountType.REAL)
-    val food = account("Food", AccountType.BUDGET, parent = bank.id)
-    val balances = listOf(
-      AccountBalance(bank, Money(4_000_000)), // Rs 40,000
-      AccountBalance(food, Money(950_000)),   // Rs 9,500 remaining
-    )
+  fun `the total is the accounts alone, and budgets are a share of it`() = runTest {
+    val bank = account("Bank")
+    val food = envelope("Food")
 
-    viewModel(balances, spend = mapOf(food.id to Money(650_000))).uiState.test {
+    viewModel(
+      balances = listOf(AccountBalance(bank, Money(4_000_000))),       // Rs 40,000 held
+      budgets = listOf(EnvelopeBalance(food, Money(950_000))),         // Rs 9,500 of it budgeted
+    ).uiState.test {
       val content = resolved(AccountsListUiState.Loading) as AccountsListUiState.Content
-      assertEquals(2, content.accountCount)
+      assertEquals("40,000", content.totalWhole)
       assertEquals("Rs 40,000", content.realTotal)
       assertEquals("Rs 9,500", content.budgetTotal)
-      assertEquals(1, content.real.size)
+      assertEquals(1, content.accountCount)
+      assertEquals(CardId.Budget(food.id), content.budgets.single().id)
+    }
+  }
 
+  @Test
+  fun `an unfunded budget is measured against its lifetime funding`() = runTest {
+    val food = envelope("Food")
+
+    viewModel(
+      balances = listOf(AccountBalance(account("Bank"), Money(4_000_000))),
+      budgets = listOf(EnvelopeBalance(food, Money(950_000))), // Rs 9,500 remaining
+      spend = mapOf(food.id to Money(650_000)),
+    ).uiState.test {
+      val content = resolved(AccountsListUiState.Loading) as AccountsListUiState.Content
       val progress = content.budgets.single().progress!!
       assertEquals("Rs 6,500", progress.spent)
       // funded = remaining + all-time spend
@@ -90,20 +97,16 @@ class AccountsListViewModelTest {
 
   @Test
   fun `a monthly funding schedule makes the denominator this month's refill`() = runTest {
-    val bank = account("Bank", AccountType.REAL)
-    val food = account("Food", AccountType.BUDGET, parent = bank.id)
-    val balances = listOf(
-      AccountBalance(bank, Money(4_000_000)),
-      // Rs 33,250 — an envelope carrying two months forward, which is exactly the
-      // case that made the lifetime denominator read wrong.
-      AccountBalance(food, Money(3_325_000)),
-    )
+    val food = envelope("Food")
 
     val vm = viewModel(
-      balances,
+      balances = listOf(AccountBalance(account("Bank"), Money(4_000_000))),
+      // Rs 33,250 — a budget carrying two months forward, which is exactly the case
+      // that made the lifetime denominator read wrong.
+      budgets = listOf(EnvelopeBalance(food, Money(3_325_000))),
       spend = mapOf(food.id to Money(5_475_000)),            // Rs 54,750 all time
       spendThisMonth = mapOf(food.id to Money(2_200_000)),   // Rs 22,000 this month
-      schedules = listOf(allocation(to = food.id, amount = Money(2_800_000))), // Rs 28,000/mo
+      schedules = listOf(funding(to = food.id, amount = Money(2_800_000))), // Rs 28,000/mo
     )
 
     vm.uiState.test {
@@ -115,13 +118,30 @@ class AccountsListViewModelTest {
     }
   }
 
-  private fun allocation(to: AccountId, amount: Money) = RecurringSchedule(
+  @Test
+  fun `a monthly target stands in for a funding schedule`() = runTest {
+    val food = envelope("Food", monthlyTarget = Money(2_000_000))
+
+    viewModel(
+      balances = listOf(AccountBalance(account("Bank"), Money(4_000_000))),
+      budgets = listOf(EnvelopeBalance(food, Money(500_000))),
+      spend = mapOf(food.id to Money(1_500_000)),
+    ).uiState.test {
+      val content = resolved(AccountsListUiState.Loading) as AccountsListUiState.Content
+      assertEquals(UiText.Res(R.string.budget_progress_month, listOf("Rs 20,000")), content.budgets.single().progress!!.caption)
+    }
+  }
+
+  private fun funding(to: EnvelopeId, amount: Money) = RecurringSchedule(
     id = RecurringScheduleId(Uuid.random()),
     name = "Food refill",
+    kind = RecurringKind.ASSIGN,
     amount = amount,
-    fromAccountId = AccountId(Uuid.random()),
-    toAccountId = to,
+    amountIsEstimate = false,
+    fromAccountId = null,
+    toAccountId = null,
     categoryId = null,
+    envelopeId = to,
     recurrence = Recurrence.Monthly(dayOfMonth = 1),
     nextDueAt = Instant.DISTANT_FUTURE,
     status = RecurringStatus.ACTIVE,

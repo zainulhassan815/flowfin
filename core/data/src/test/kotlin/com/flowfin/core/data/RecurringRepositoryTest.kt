@@ -1,7 +1,6 @@
 package com.flowfin.core.data
 
 import com.flowfin.core.domain.error.RecurringError
-import com.flowfin.core.domain.usecase.CreateBudget
 import com.flowfin.core.domain.usecase.CreateCategory
 import com.flowfin.core.domain.usecase.CreateRealAccount
 import com.flowfin.core.domain.usecase.CreateRecurringSchedule
@@ -35,10 +34,10 @@ class RecurringRepositoryTest {
   private val transactions = TransactionRepositoryImpl(db.transactionsQueries, UuidV7Generator(), clock, Dispatchers.Unconfined)
   private val recurring = RecurringRepositoryImpl(db, UuidV7Generator(), clock, Dispatchers.Unconfined)
 
-  private val createReal = CreateRealAccount(accounts)
-  private val createBudget = CreateBudget(accounts)
+  private val envelopes = EnvelopeRepositoryImpl(db, UuidV7Generator(), clock, Dispatchers.Unconfined)
+  private val createReal = CreateRealAccount(accounts, clock)
   private val createCategory = CreateCategory(categories)
-  private val createSchedule = CreateRecurringSchedule(accounts, categories, recurring, clock, zone)
+  private val createSchedule = CreateRecurringSchedule(accounts, categories, envelopes, recurring, clock, zone)
   private val fire = FireSchedule(recurring, clock, zone)
   private val skip = SkipSchedule(recurring, zone)
 
@@ -109,16 +108,18 @@ class RecurringRepositoryTest {
   }
 
   @Test
-  fun `a recurring income into a budget is rejected`() = runTest {
-    val bank = createReal("Bank").rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
-    val salary = createCategory("Salary", CategoryScope.INCOME).rightOrFail()
+  fun `a budget's funding schedule assigns money without moving any`() = runTest {
+    val bank = createReal("Bank", openingBalance = Money(150_000)).rightOrFail()
+    val food = envelopes.create("Food", "PKR", monthlyTarget = null, color = null, icon = null, displayOrder = 0).rightOrFail()
+    val schedule = createSchedule(
+      RecurringDraft.Assign("Food", Money(20_000), Recurrence.Monthly(1), food.id),
+    ).rightOrFail()
 
-    val result = createSchedule(
-      RecurringDraft.Income("Salary", Money(100), Recurrence.Monthly(15), food.id, salary.id),
-    )
+    fire(schedule.id).rightOrFail()
 
-    assertIs<RecurringError.InvalidAccountForKind>(result.leftOrFail())
+    assertEquals(Money(150_000), accounts.balanceOf(bank.id))
+    assertEquals(Money(20_000), envelopes.observeBalances().first().single().balance)
+    assertEquals(schedule.id, envelopes.observeAssignments(food.id, limit = 10).first().single().recurringId)
   }
 
   @Test
@@ -127,7 +128,7 @@ class RecurringRepositoryTest {
     val salary = createCategory("Salary", CategoryScope.INCOME).rightOrFail()
 
     val result = createSchedule(
-      RecurringDraft.Expense("Rent", Money(100), Recurrence.Monthly(1), bank.id, salary.id),
+      RecurringDraft.Expense("Rent", Money(100), Recurrence.Monthly(1), bank.id, salary.id, envelope = null),
     )
 
     assertEquals(RecurringError.CategoryScopeMismatch, result.leftOrFail())

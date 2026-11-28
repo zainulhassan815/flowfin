@@ -6,15 +6,20 @@ import arrow.core.Either
 import com.flowfin.core.designsystem.component.CalculatorKey
 import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.domain.repository.CategoryRepository
+import com.flowfin.core.domain.repository.EnvelopeRepository
 import com.flowfin.core.domain.recordedAt
 import com.flowfin.core.domain.usecase.RecordTransaction
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
+import com.flowfin.core.model.EnvelopeBalance
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.TransactionDraft
 import com.flowfin.core.ui.CalculatorState
 import com.flowfin.core.ui.MoneyFormatter
+import com.flowfin.core.ui.colorKey
+import com.flowfin.core.ui.iconKey
 import com.flowfin.core.ui.press
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +39,7 @@ class AddTransactionViewModel(
   private val recordTransaction: RecordTransaction,
   accounts: AccountRepository,
   categories: CategoryRepository,
+  envelopes: EnvelopeRepository,
   private val money: MoneyFormatter,
   private val clock: Clock,
   private val zone: TimeZone,
@@ -50,10 +56,12 @@ class AddTransactionViewModel(
     form,
     accounts.observeBalances(),
     categories.observeAll(),
-  ) { current, balances, categoryList ->
+    envelopes.observeBalances(),
+  ) { current, balances, categoryList, budgets ->
     current.copy(
       accountOptions = balances.map { it.toOption() },
       categoryOptions = categoryList.filter { it.scope == current.type.scope }.map { it.toOption() },
+      budgetOptions = budgets.map { it.toOption() },
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), form.value)
 
@@ -65,12 +73,20 @@ class AddTransactionViewModel(
   fun onBlurAmount() = form.update { it.copy(amountFocused = false) }
 
   fun onSelectType(type: EntryType) = form.update {
-    it.copy(type = type, category = CategorySelection(null)) // category scope changes with type
+    // Category scope changes with type, and the budget follows the category.
+    it.copy(type = type, category = CategorySelection(null), budget = null, budgetPicked = false)
   }
 
   fun onPickFromAccount(id: AccountId) = form.update { it.copy(fromAccount = AccountSelection(id, isPristine = false), openSheet = null) }
   fun onPickToAccount(id: AccountId) = form.update { it.copy(toAccount = AccountSelection(id, isPristine = false), openSheet = null) }
-  fun onPickCategory(id: CategoryId) = form.update { it.copy(category = CategorySelection(id, isPristine = false), openSheet = null) }
+  fun onPickCategory(id: CategoryId) = form.update { state ->
+    // Until the user picks a budget themselves, it follows the category's default.
+    val budget = if (state.budgetPicked) state.budget else uiState.value.categoryOptions.firstOrNull { it.id == id }?.defaultBudget
+    state.copy(category = CategorySelection(id, isPristine = false), budget = budget, openSheet = null)
+  }
+
+  /** Null picks "no budget" — the expense comes out of Unassigned. */
+  fun onPickBudget(id: EnvelopeId?) = form.update { it.copy(budget = id, budgetPicked = true, openSheet = null) }
   fun onPickDate(date: LocalDate) = form.update { it.copy(date = date, openSheet = null) }
   fun onNoteChange(text: String) = form.update { it.copy(note = text) }
   fun openSheet(sheet: AddSheet) = form.update { it.copy(openSheet = sheet, amountFocused = false) }
@@ -83,7 +99,7 @@ class AddTransactionViewModel(
     val recordedAt = state.date.recordedAt(clock, zone)
     val note = state.note.trim().ifBlank { null }
     val draft = when (state.type) {
-      EntryType.Expense -> TransactionDraft.Expense(state.fromAccount.value ?: return, amount, state.category.value ?: return, note, recordedAt)
+      EntryType.Expense -> TransactionDraft.Expense(state.fromAccount.value ?: return, amount, state.category.value ?: return, state.budget, note, recordedAt)
       EntryType.Income -> TransactionDraft.Income(state.toAccount.value ?: return, amount, state.category.value ?: return, note, recordedAt)
       EntryType.Transfer -> TransactionDraft.Transfer(state.fromAccount.value ?: return, state.toAccount.value ?: return, amount, note, recordedAt)
     }
@@ -110,13 +126,20 @@ class AddTransactionViewModel(
   private fun AccountBalance.toOption() = AccountOption(
     id = account.id,
     name = account.name,
-    iconKey = account.icon ?: if (account.isBudget) "wallet" else "bank",
-    colorKey = account.color ?: if (account.isBudget) "other" else "bank",
+    iconKey = account.iconKey(),
+    colorKey = account.colorKey(),
     balance = money.display(balance),
-    isBudget = account.isBudget,
   )
 
-  private fun Category.toOption() = CategoryOption(id, name, icon, color)
+  private fun EnvelopeBalance.toOption() = BudgetOption(
+    id = envelope.id,
+    name = envelope.name,
+    iconKey = envelope.iconKey(),
+    colorKey = envelope.colorKey(),
+    balance = money.display(balance),
+  )
+
+  private fun Category.toOption() = CategoryOption(id, name, icon, color, defaultEnvelopeId)
 }
 
 private const val STOP_TIMEOUT_MS = 5_000L

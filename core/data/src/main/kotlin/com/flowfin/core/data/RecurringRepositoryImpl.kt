@@ -6,6 +6,7 @@ import arrow.core.Either
 import com.flowfin.core.database.FlowFinDatabase
 import com.flowfin.core.domain.error.RecurringError
 import com.flowfin.core.domain.repository.RecurringRepository
+import com.flowfin.core.model.AssignmentId
 import com.flowfin.core.model.RecurringDraft
 import com.flowfin.core.model.RecurringKind
 import com.flowfin.core.model.RecurringSchedule
@@ -13,6 +14,7 @@ import com.flowfin.core.model.RecurringScheduleId
 import com.flowfin.core.model.RecurringStatus
 import com.flowfin.core.model.TransactionId
 import com.flowfin.core.model.TransactionKind
+import com.flowfin.core.model.TransactionSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,6 +31,7 @@ internal class RecurringRepositoryImpl(
 
   private val schedules get() = db.recurringSchedulesQueries
   private val transactions get() = db.transactionsQueries
+  private val assignments get() = db.assignmentsQueries
 
   override fun observeAll(): Flow<List<RecurringSchedule>> =
     schedules.selectAll().asFlow().mapToList(dispatcher).map { rows -> rows.map { it.toModel() } }
@@ -48,32 +51,47 @@ internal class RecurringRepositoryImpl(
     firstDueAt: Instant,
   ): Either<RecurringError, RecurringSchedule> = withContext(dispatcher) {
     val now = clock.now()
-    val id = RecurringScheduleId(ids.next())
-    // The account columns are the schedule's direction — see RecurringSchedule.kind.
-    val fromAccount = when (draft) {
-      is RecurringDraft.Expense -> draft.fromAccount
-      is RecurringDraft.Allocation -> draft.fromAccount
-      is RecurringDraft.Income -> null
-    }
-    val toAccount = when (draft) {
-      is RecurringDraft.Income -> draft.toAccount
-      is RecurringDraft.Allocation -> draft.toBudget
-      is RecurringDraft.Expense -> null
-    }
-    val category = when (draft) {
-      is RecurringDraft.Income -> draft.category
-      is RecurringDraft.Expense -> draft.category
-      is RecurringDraft.Allocation -> null // a move, not spending
-    }
-    val recurrence = draft.recurrence
+    val schedule = RecurringSchedule(
+      id = RecurringScheduleId(ids.next()),
+      name = draft.name,
+      kind = when (draft) {
+        is RecurringDraft.Income -> RecurringKind.INCOME
+        is RecurringDraft.Expense -> RecurringKind.EXPENSE
+        is RecurringDraft.Assign -> RecurringKind.ASSIGN
+      },
+      amount = draft.amount,
+      amountIsEstimate = (draft as? RecurringDraft.Expense)?.amountIsEstimate ?: false,
+      fromAccountId = (draft as? RecurringDraft.Expense)?.fromAccount,
+      toAccountId = (draft as? RecurringDraft.Income)?.toAccount,
+      categoryId = when (draft) {
+        is RecurringDraft.Income -> draft.category
+        is RecurringDraft.Expense -> draft.category
+        is RecurringDraft.Assign -> null // funding gives money a job; it isn't spending
+      },
+      envelopeId = when (draft) {
+        is RecurringDraft.Expense -> draft.envelope
+        is RecurringDraft.Assign -> draft.toEnvelope
+        is RecurringDraft.Income -> null
+      },
+      recurrence = draft.recurrence,
+      nextDueAt = firstDueAt,
+      status = RecurringStatus.ACTIVE,
+      pausedAt = null,
+      createdAt = now,
+      updatedAt = now,
+    )
+    val recurrence = schedule.recurrence
     Either.catch {
       schedules.insert(
-        id = id,
-        name = draft.name,
-        amount_minor = draft.amount.minorUnits,
-        from_account_id = fromAccount,
-        to_account_id = toAccount,
-        category_id = category,
+        id = schedule.id,
+        name = schedule.name,
+        kind = schedule.kind,
+        amount_minor = schedule.amount.minorUnits,
+        amount_is_estimate = if (schedule.amountIsEstimate) 1L else 0L,
+        from_account_id = schedule.fromAccountId,
+        to_account_id = schedule.toAccountId,
+        category_id = schedule.categoryId,
+        envelope_id = schedule.envelopeId,
         cadence = recurrence.cadence(),
         day_of_week = recurrence.dayOfWeekColumn,
         day_of_month = recurrence.dayOfMonthColumn,
@@ -83,20 +101,7 @@ internal class RecurringRepositoryImpl(
         created_at = now,
         updated_at = now,
       ).value
-      RecurringSchedule(
-        id = id,
-        name = draft.name,
-        amount = draft.amount,
-        fromAccountId = fromAccount,
-        toAccountId = toAccount,
-        categoryId = category,
-        recurrence = recurrence,
-        nextDueAt = firstDueAt,
-        status = RecurringStatus.ACTIVE,
-        pausedAt = null,
-        createdAt = now,
-        updatedAt = now,
-      )
+      schedule
     }.mapLeft { RecurringError.Unexpected(it) }
   }
 
@@ -106,34 +111,42 @@ internal class RecurringRepositoryImpl(
     nextDueAt: Instant,
   ): Either<RecurringError, Unit> = withContext(dispatcher) {
     val now = clock.now()
-    // The fired row must match the per-kind CHECK exactly: an allocation carries
-    // both accounts and no category, income only `to`, an expense only `from`.
-    val kind = when (schedule.kind) {
-      RecurringKind.INCOME -> TransactionKind.INCOME
-      RecurringKind.EXPENSE -> TransactionKind.EXPENSE
-      RecurringKind.ALLOCATION -> TransactionKind.ALLOCATION
-    }
     Either.catch {
       // One transaction: record the firing (linked via recurring_id) and advance
       // the due date together, so a schedule never fires without also advancing.
       db.transaction {
-        transactions.insert(
-          id = TransactionId(ids.next()),
-          kind = kind,
-          from_account_id = schedule.fromAccountId,
-          to_account_id = schedule.toAccountId,
-          amount_minor = schedule.amount.minorUnits,
-          category_id = schedule.categoryId,
-          // The schedule's name is the only thing that identifies the row as
-          // "Netflix" rather than one more Subscriptions expense. Dropping it made
-          // a fired payment indistinguishable from a manual one in the same category.
-          note = schedule.name,
-          recorded_at = recordedAt,
-          recurring_id = schedule.id,
-          debt_id = null,
-          created_at = now,
-          updated_at = now,
-        )
+        when (schedule.kind) {
+          RecurringKind.INCOME, RecurringKind.EXPENSE -> transactions.insertRow(
+            id = TransactionId(ids.next()),
+            kind = if (schedule.kind == RecurringKind.INCOME) TransactionKind.INCOME else TransactionKind.EXPENSE,
+            from = schedule.fromAccountId,
+            to = schedule.toAccountId,
+            amount = schedule.amount,
+            category = schedule.categoryId,
+            envelope = schedule.envelopeId,
+            // The schedule's name is the only thing that identifies the row as
+            // "Netflix" rather than one more Subscriptions expense. Dropping it made
+            // a fired payment indistinguishable from a manual one in the same category.
+            note = schedule.name,
+            recordedAt = recordedAt,
+            now = now,
+            source = TransactionSource.RECURRING,
+            recurringId = schedule.id,
+          )
+
+          // A budget's funding moves no money: it's an assignment from Unassigned.
+          RecurringKind.ASSIGN -> assignments.insert(
+            id = AssignmentId(ids.next()),
+            from_envelope_id = null,
+            to_envelope_id = requireNotNull(schedule.envelopeId) { "ASSIGN schedule without an envelope" },
+            amount_minor = schedule.amount.minorUnits,
+            recorded_at = recordedAt,
+            recurring_id = schedule.id,
+            note = null,
+            created_at = now,
+            updated_at = now,
+          )
+        }
         schedules.advanceNextDue(nextDueAt = nextDueAt, updatedAt = now, id = schedule.id)
       }
       Unit

@@ -1,9 +1,10 @@
 package com.flowfin.core.data
 
 import com.flowfin.core.domain.error.TransactionError
-import com.flowfin.core.domain.usecase.CreateBudget
 import com.flowfin.core.domain.usecase.CreateRealAccount
 import com.flowfin.core.domain.usecase.RecordTransaction
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.AdjustmentDirection
 import com.flowfin.core.model.CategoryScope
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.TransactionDraft
@@ -16,11 +17,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 /**
- * The account-type rules per kind (a TRANSFER stays REAL→REAL, an ALLOCATION
- * targets a BUDGET, a REALLOCATION stays within one parent) are domain-only
- * invariants the database does not enforce, so the rejection cases here are the
- * real guard. The total deliberately sums REAL + BUDGET and a negative balance
- * is allowed (warn, don't block) per the quality bar.
+ * Recording against the v2 model: every row moves real money between accounts;
+ * a budget is an envelope stamped on the row, never an account. A negative
+ * balance is allowed (warn, don't block) per the quality bar.
  */
 class RecordTransactionTest {
 
@@ -29,9 +28,11 @@ class RecordTransactionTest {
   private val accounts = AccountRepositoryImpl(db.accountsQueries, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
   private val transactions = TransactionRepositoryImpl(db.transactionsQueries, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
   private val categories = CategoryRepositoryImpl(db.categoriesQueries, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
-  private val record = RecordTransaction(accounts, transactions, categories)
-  private val createReal = CreateRealAccount(accounts)
-  private val createBudget = CreateBudget(accounts)
+  private val envelopes = EnvelopeRepositoryImpl(db, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
+  private val record = RecordTransaction(accounts, transactions, categories, envelopes)
+  private val createReal = CreateRealAccount(accounts, FixedClock(at))
+  private suspend fun envelope(name: String) =
+    envelopes.create(name, "PKR", monthlyTarget = null, color = null, icon = null, displayOrder = 0).rightOrFail()
 
   @Test
   fun `income raises the destination balance`() = runTest {
@@ -55,23 +56,43 @@ class RecordTransactionTest {
   }
 
   @Test
-  fun `an allocation moves money from a real account into its budget`() = runTest {
-    val bank = createReal("Bank", openingBalance = Money(10_000)).rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
+  fun `paying cash from the Food budget lowers Cash and Food, and leaves the bank alone`() = runTest {
+    val bank = createReal("Bank", openingBalance = Money(150_000)).rightOrFail()
+    val cash = createReal("Cash", subtype = AccountSubtype.CASH, openingBalance = Money(3_000)).rightOrFail()
+    val chai = db.seedCategory(CategoryScope.EXPENSE, at)
+    val food = envelope("Food")
+    envelopes.assign(from = null, to = food.id, amount = Money(20_000), recordedAt = at, note = null).rightOrFail()
 
-    record(TransactionDraft.Allocation(bank.id, food.id, Money(2_000), recordedAt = at)).rightOrFail()
+    record(TransactionDraft.Expense(cash.id, Money(50), chai, food.id, note = null, recordedAt = at)).rightOrFail()
 
-    assertEquals(Money(8_000), accounts.balanceOf(bank.id))
-    assertEquals(Money(2_000), accounts.balanceOf(food.id))
+    assertEquals(Money(150_000), accounts.balanceOf(bank.id))
+    assertEquals(Money(2_950), accounts.balanceOf(cash.id))
+    assertEquals(Money(19_950), envelopes.observeBalances().first().single().balance)
   }
 
   @Test
-  fun `the total counts both the real account and the budget funded from it`() = runTest {
+  fun `a refund puts money back in the account and the budget it came out of`() = runTest {
     val bank = createReal("Bank", openingBalance = Money(10_000)).rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
-    record(TransactionDraft.Allocation(bank.id, food.id, Money(2_000), recordedAt = at)).rightOrFail()
+    val groceries = db.seedCategory(CategoryScope.EXPENSE, at)
+    val food = envelope("Food")
+    envelopes.assign(from = null, to = food.id, amount = Money(5_000), recordedAt = at, note = null).rightOrFail()
+    record(TransactionDraft.Expense(bank.id, Money(600), groceries, food.id, note = null, recordedAt = at)).rightOrFail()
 
-    assertEquals(Money(10_000), accounts.observeTotalBalance().first())
+    record(TransactionDraft.Refund(bank.id, Money(600), groceries, food.id, note = null, recordedAt = at)).rightOrFail()
+
+    assertEquals(Money(10_000), accounts.balanceOf(bank.id))
+    assertEquals(Money(5_000), envelopes.observeBalances().first().single().balance)
+  }
+
+  @Test
+  fun `an adjustment moves one account either way`() = runTest {
+    val cash = createReal("Cash", subtype = AccountSubtype.CASH, openingBalance = Money(3_000)).rightOrFail()
+
+    record(TransactionDraft.Adjustment(cash.id, AdjustmentDirection.Down, Money(700), note = null, recordedAt = at)).rightOrFail()
+    assertEquals(Money(2_300), accounts.balanceOf(cash.id))
+
+    record(TransactionDraft.Adjustment(cash.id, AdjustmentDirection.Up, Money(100), note = null, recordedAt = at)).rightOrFail()
+    assertEquals(Money(2_400), accounts.balanceOf(cash.id))
   }
 
   @Test
@@ -79,19 +100,33 @@ class RecordTransactionTest {
     val bank = createReal("Bank", openingBalance = Money(1_000)).rightOrFail()
     val groceries = db.seedCategory(CategoryScope.EXPENSE, at)
 
-    record(TransactionDraft.Expense(bank.id, Money(1_500), groceries, note = null, recordedAt = at)).rightOrFail()
+    record(TransactionDraft.Expense(bank.id, Money(1_500), groceries, envelope = null, note = null, recordedAt = at)).rightOrFail()
 
     assertEquals(Money(-500), accounts.balanceOf(bank.id))
   }
 
   @Test
-  fun `a transfer into a budget is rejected`() = runTest {
+  fun `a transfer between two budgeted accounts can't draw on a budget`() = runTest {
     val bank = createReal("Bank", openingBalance = Money(10_000)).rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
+    val wallet = createReal("Wallet", subtype = AccountSubtype.WALLET).rightOrFail()
+    val food = envelope("Food")
 
-    val result = record(TransactionDraft.Transfer(bank.id, food.id, Money(100), note = null, recordedAt = at))
+    val result = record(TransactionDraft.Transfer(bank.id, wallet.id, Money(100), note = null, recordedAt = at, envelope = food.id))
 
     assertIs<TransactionError.InvalidAccountForKind>(result.leftOrFail())
+  }
+
+  @Test
+  fun `moving money into savings can draw on the budget saving for it`() = runTest {
+    val bank = createReal("Bank", openingBalance = Money(10_000)).rightOrFail()
+    val savings = createReal("Savings", subtype = AccountSubtype.SAVINGS).rightOrFail()
+    val emergency = envelope("Emergency fund")
+    envelopes.assign(from = null, to = emergency.id, amount = Money(5_000), recordedAt = at, note = null).rightOrFail()
+
+    record(TransactionDraft.Transfer(bank.id, savings.id, Money(5_000), note = null, recordedAt = at, envelope = emergency.id)).rightOrFail()
+
+    assertEquals(Money(5_000), accounts.balanceOf(savings.id))
+    assertEquals(Money.ZERO, envelopes.observeBalances().first().single().balance)
   }
 
   @Test
@@ -110,21 +145,21 @@ class RecordTransactionTest {
     val groceries = db.seedCategory(CategoryScope.EXPENSE, at)
     accounts.archive(bank.id).rightOrFail()
 
-    val result = record(TransactionDraft.Expense(bank.id, Money(100), groceries, note = null, recordedAt = at))
+    val result = record(TransactionDraft.Expense(bank.id, Money(100), groceries, envelope = null, note = null, recordedAt = at))
 
     assertIs<TransactionError.ArchivedAccount>(result.leftOrFail())
   }
 
   @Test
-  fun `a reallocation across different parents is rejected`() = runTest {
-    val bank = createReal("Bank").rightOrFail()
-    val wallet = createReal("Wallet").rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
-    val fun_ = createBudget("Fun", wallet.id).rightOrFail()
+  fun `spending from an archived budget is rejected`() = runTest {
+    val bank = createReal("Bank", openingBalance = Money(10_000)).rightOrFail()
+    val groceries = db.seedCategory(CategoryScope.EXPENSE, at)
+    val food = envelope("Food")
+    envelopes.archive(food.id).rightOrFail()
 
-    val result = record(TransactionDraft.Reallocation(food.id, fun_.id, Money(100), recordedAt = at))
+    val result = record(TransactionDraft.Expense(bank.id, Money(100), groceries, food.id, note = null, recordedAt = at))
 
-    assertIs<TransactionError.InvalidAccountForKind>(result.leftOrFail())
+    assertIs<TransactionError.ArchivedEnvelope>(result.leftOrFail())
   }
 
   @Test

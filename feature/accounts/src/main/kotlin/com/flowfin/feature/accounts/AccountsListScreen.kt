@@ -36,9 +36,11 @@ import com.flowfin.core.designsystem.component.FlowFinOutlinedButton
 import com.flowfin.core.designsystem.icon.FlowFinIcons
 import com.flowfin.core.designsystem.theme.FlowFinTheme
 import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.AccountCardUi
 import com.flowfin.core.ui.BudgetProgressUi
+import com.flowfin.core.ui.CardId
 import com.flowfin.core.ui.UiText
 import com.flowfin.core.ui.asString
 import com.flowfin.core.ui.categoryColor
@@ -53,6 +55,7 @@ fun AccountsListScreen(
   modifier: Modifier = Modifier,
   onAddAccount: () -> Unit = {},
   onAccountClick: (AccountId) -> Unit = {},
+  onBudgetClick: (EnvelopeId) -> Unit = {},
   onSetBudget: () -> Unit = {},
 ) {
   Column(modifier.fillMaxSize().background(FlowFinTheme.colors.bg)) {
@@ -76,8 +79,14 @@ fun AccountsListScreen(
         contentPadding = PaddingValues(bottom = 96.dp),
       ) {
         item(key = "hero") { Hero(state) }
-        accountSection(R.string.accounts_section_real, state.realTotal, state.real, onAccountClick, onAddAccount)
-        budgetSection(state, onAccountClick, onSetBudget)
+        val onCardClick: (CardId) -> Unit = { id ->
+          when (id) {
+            is CardId.Account -> onAccountClick(id.id)
+            is CardId.Budget -> onBudgetClick(id.id)
+          }
+        }
+        accountSection(R.string.accounts_section_real, state.realTotal, state.real, onCardClick, onAddAccount)
+        budgetSection(state, onCardClick, onSetBudget)
       }
     }
   }
@@ -161,18 +170,18 @@ private fun LazyListScope.accountSection(
   @StringRes titleRes: Int,
   total: String,
   cards: List<AccountCardUi>,
-  onAccountClick: (AccountId) -> Unit,
+  onCardClick: (CardId) -> Unit,
   onAdd: () -> Unit,
 ) {
   if (cards.isEmpty()) return
   item(key = "header-$titleRes") { SectionHeader(stringResource(titleRes), total) }
-  items(cards, key = { "acct-${it.id.value}" }) { card -> AccountCardItem(card, onAccountClick) }
+  items(cards, key = { "card-${it.id}" }) { card -> AccountCardItem(card, onCardClick) }
   item(key = "add-$titleRes") { SectionAction(stringResource(R.string.accounts_action_add), onAdd) }
 }
 
 private fun LazyListScope.budgetSection(
   state: AccountsListUiState.Content,
-  onAccountClick: (AccountId) -> Unit,
+  onCardClick: (CardId) -> Unit,
   onSetBudget: () -> Unit,
 ) {
   val empty = state.budgets.isEmpty()
@@ -196,7 +205,7 @@ private fun LazyListScope.budgetSection(
       }
     }
   } else {
-    items(state.budgets, key = { "acct-${it.id.value}" }) { card -> AccountCardItem(card, onAccountClick) }
+    items(state.budgets, key = { "card-${it.id}" }) { card -> AccountCardItem(card, onCardClick) }
     // Once the section is populated its empty-state link is gone, and the header's
     // "+" makes real accounts — so without this there is no route to a second budget.
     item(key = "budgets-add") { SectionAction(stringResource(R.string.accounts_budgets_add), onSetBudget) }
@@ -247,7 +256,7 @@ private fun SectionHeader(title: String, total: String, totalFaint: Boolean = fa
 }
 
 @Composable
-private fun AccountCardItem(card: AccountCardUi, onAccountClick: (AccountId) -> Unit) {
+private fun AccountCardItem(card: AccountCardUi, onCardClick: (CardId) -> Unit) {
   Box(Modifier.padding(horizontal = HORIZONTAL, vertical = 4.dp)) {
     FlowFinAccountCard(
       icon = categoryIcon(card.iconKey),
@@ -260,7 +269,7 @@ private fun AccountCardItem(card: AccountCardUi, onAccountClick: (AccountId) -> 
       progress = card.progress?.let {
         BudgetProgress(spent = it.spent, caption = it.caption.asString(), fraction = it.fraction)
       },
-      onClick = { onAccountClick(card.id) },
+      onClick = { onCardClick(card.id) },
     )
   }
 }
@@ -277,12 +286,12 @@ private fun PreviewAccounts() = FlowFinTheme {
       budgetTotal = "Rs 16,000",
       accountCount = 4,
       real = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
-        AccountCardUi(AccountId(Uuid.random()), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
       ),
       budgets = listOf(
         AccountCardUi(
-          AccountId(Uuid.random()), "Food", "Bank", "9,500", ".00", "restaurant", "food", isBudget = true,
+          CardId.Budget(EnvelopeId(Uuid.random())), "Food", "Bank", "9,500", ".00", "restaurant", "food", isBudget = true,
           progress = BudgetProgressUi(
             spent = "Rs 6,500",
             caption = UiText.Raw("of Rs 16,000 this month"),
@@ -306,8 +315,8 @@ private fun PreviewAccountsNoBudgets() = FlowFinTheme {
       budgetTotal = "Rs 0",
       accountCount = 2,
       real = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
-        AccountCardUi(AccountId(Uuid.random()), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
       ),
       budgets = emptyList(),
     ),

@@ -42,11 +42,11 @@ import com.flowfin.core.designsystem.component.FlowFinTileIcon
 import com.flowfin.core.designsystem.component.FlowFinTransactionRow
 import com.flowfin.core.designsystem.icon.FlowFinIcons
 import com.flowfin.core.designsystem.theme.FlowFinTheme
-import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.RecurringScheduleId
 import com.flowfin.core.model.TransactionId
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.AccountCardUi
+import com.flowfin.core.ui.CardId
 import com.flowfin.core.ui.UiText
 import com.flowfin.core.ui.asString
 import com.flowfin.core.ui.categoryColor
@@ -214,21 +214,21 @@ private fun HeroAsideRow(
 
 fun LazyListScope.accountsSection(
   state: HomeUiState.Content,
-  onAccountClick: (AccountId) -> Unit,
+  onCardClick: (CardId) -> Unit,
   onAll: () -> Unit,
 ) {
   item(key = "accounts-header", contentType = "header") {
     SectionHeader(title = stringResource(R.string.home_section_accounts), onAll = onAll)
   }
-  segment(R.string.home_segment_real, state.realTotal, state.realAccounts, onAccountClick)
-  segment(R.string.home_segment_budget, state.budgetTotal, state.budgetAccounts, onAccountClick)
+  segment(R.string.home_segment_real, state.realTotal, state.realAccounts, onCardClick)
+  segment(R.string.home_segment_budget, state.budgetTotal, state.budgetAccounts, onCardClick)
 }
 
 private fun LazyListScope.segment(
   @StringRes labelRes: Int,
   total: String,
   rows: List<AccountCardUi>,
-  onAccountClick: (AccountId) -> Unit,
+  onCardClick: (CardId) -> Unit,
 ) {
   if (rows.isEmpty()) return
   item(key = "segment-$labelRes", contentType = "segment") {
@@ -236,10 +236,10 @@ private fun LazyListScope.segment(
   }
   itemsIndexed(
     items = rows,
-    key = { _, row -> "acct-${row.id.value}" },
+    key = { _, row -> "card-${row.id}" },
     contentType = { _, _ -> "account" },
   ) { index, row ->
-    AccountRow(row, onClick = { onAccountClick(row.id) }, showDivider = index < rows.lastIndex)
+    AccountRow(row, onClick = { onCardClick(row.id) }, showDivider = index < rows.lastIndex)
   }
 }
 

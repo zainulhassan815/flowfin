@@ -3,18 +3,24 @@ package com.flowfin.core.model
 import kotlinx.datetime.Instant
 
 /**
- * A money location. [AccountType.REAL] rows are real-money places (Bank, Cash);
- * [AccountType.BUDGET] rows are envelopes allocated from a real [parentAccountId].
+ * A place real money sits — a bank, cash, a wallet, a card, savings. Budgets are
+ * not accounts; they're [Envelope]s, labels on the pool of money.
  *
- * The balance is computed on read, not stored here — see [AccountBalance].
+ * [inBudget] decides whether this account's money is part of that pool. Savings
+ * or committee accounts are usually tracked but kept out of it.
+ *
+ * [openingBalance] is the balance *as of* [openingBalanceAt]. Rows recorded
+ * before that are history: they appear in reports but not in the balance.
+ * The balance itself is computed on read — see [AccountBalance].
  */
 data class Account(
   val id: AccountId,
   val name: String,
-  val type: AccountType,
+  val subtype: AccountSubtype,
+  val inBudget: Boolean,
   val currency: String,
-  val parentAccountId: AccountId?,
   val openingBalance: Money,
+  val openingBalanceAt: Instant,
   val color: String?,
   val icon: String?,
   val displayOrder: Int,
@@ -22,12 +28,10 @@ data class Account(
   val updatedAt: Instant,
   val archivedAt: Instant?,
 ) {
-  val isReal: Boolean get() = type == AccountType.REAL
-  val isBudget: Boolean get() = type == AccountType.BUDGET
   val isArchived: Boolean get() = archivedAt != null
 }
 
-/** An [Account] paired with its computed balance (opening + Σin − Σout). */
+/** An [Account] paired with its computed balance (opening + Σin − Σout since the opening). */
 data class AccountBalance(
   val account: Account,
   val balance: Money,

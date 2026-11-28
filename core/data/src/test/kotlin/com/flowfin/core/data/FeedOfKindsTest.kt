@@ -29,8 +29,8 @@ class FeedOfKindsTest {
   private val accounts = AccountRepositoryImpl(db.accountsQueries, UuidV7Generator(), FixedClock(t0), Dispatchers.Unconfined)
   private val transactions = TransactionRepositoryImpl(db.transactionsQueries, UuidV7Generator(), FixedClock(t0), Dispatchers.Unconfined)
   private val categories = CategoryRepositoryImpl(db.categoriesQueries, UuidV7Generator(), FixedClock(t0), Dispatchers.Unconfined)
-  private val record = RecordTransaction(accounts, transactions, categories)
-  private val createReal = CreateRealAccount(accounts)
+  private val record = RecordTransaction(accounts, transactions, categories, EnvelopeRepositoryImpl(db, UuidV7Generator(), FixedClock(Instant.fromEpochMilliseconds(0)), Dispatchers.Unconfined))
+  private val createReal = CreateRealAccount(accounts, FixedClock(Instant.fromEpochMilliseconds(0)))
 
   @Test
   fun `restricts the feed to the given kinds, newest first`() = runTest {
@@ -40,7 +40,7 @@ class FeedOfKindsTest {
     val expenseCat = db.seedCategory(CategoryScope.EXPENSE, t0)
 
     record(TransactionDraft.Income(bank.id, Money(50_000), incomeCat, note = null, recordedAt = t0)).rightOrFail()
-    record(TransactionDraft.Expense(bank.id, Money(3_000), expenseCat, note = null, recordedAt = t1)).rightOrFail()
+    record(TransactionDraft.Expense(bank.id, Money(3_000), expenseCat, envelope = null, note = null, recordedAt = t1)).rightOrFail()
     record(TransactionDraft.Transfer(bank.id, cash.id, Money(2_000), note = null, recordedAt = t2)).rightOrFail()
 
     // A single bucket's kinds returns only that kind.
@@ -62,7 +62,7 @@ class FeedOfKindsTest {
   fun `an empty kind set yields no rows`() = runTest {
     val bank = createReal("Bank", openingBalance = Money(10_000)).rightOrFail()
     val expenseCat = db.seedCategory(CategoryScope.EXPENSE, t0)
-    record(TransactionDraft.Expense(bank.id, Money(500), expenseCat, note = null, recordedAt = t0)).rightOrFail()
+    record(TransactionDraft.Expense(bank.id, Money(500), expenseCat, envelope = null, note = null, recordedAt = t0)).rightOrFail()
 
     assertTrue(transactions.feedOfKinds(emptySet(), limit = 100).first().isEmpty())
   }

@@ -12,6 +12,7 @@ import com.flowfin.core.domain.repository.CategoryRepository
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
+import com.flowfin.core.model.EnvelopeId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -68,7 +69,7 @@ internal class CategoryRepositoryImpl(
     val id = CategoryId(ids.next())
     Either.catch {
       queries.insertCustom(id, name, scope, icon, color, displayOrder.toLong(), now, now).value
-      Category(id, name, scope, isDefault = false, icon, color, displayOrder, now, now, archivedAt = null)
+      Category(id, name, scope, isDefault = false, icon, color, displayOrder, defaultEnvelopeId = null, now, now, archivedAt = null)
     }.mapLeft { CategoryError.Unexpected(it) }
   }
 
@@ -86,6 +87,16 @@ internal class CategoryRepositoryImpl(
         Unit
       }.mapLeft { CategoryError.Unexpected(it) }.bind()
     }
+  }
+
+  override suspend fun setDefaultEnvelope(
+    id: CategoryId,
+    envelope: EnvelopeId?,
+  ): Either<CategoryError, Unit> = withContext(dispatcher) {
+    Either.catch {
+      queries.setDefaultEnvelope(envelopeId = envelope, updatedAt = clock.now(), id = id).value
+      Unit
+    }.mapLeft { CategoryError.Unexpected(it) }
   }
 
   override suspend fun archive(id: CategoryId): Either<CategoryError, Unit> = withContext(dispatcher) {

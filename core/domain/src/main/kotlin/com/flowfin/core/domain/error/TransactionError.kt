@@ -2,6 +2,7 @@ package com.flowfin.core.domain.error
 
 import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.CategoryId
+import com.flowfin.core.model.EnvelopeId
 
 /**
  * Failures when recording or mutating transactions. Per-aggregate sealed type.
@@ -22,6 +23,8 @@ sealed interface TransactionError {
   data object CurrencyMismatch : TransactionError
   data class CategoryNotFound(val id: CategoryId) : TransactionError
   data object CategoryScopeMismatch : TransactionError
+  data class EnvelopeNotFound(val id: EnvelopeId) : TransactionError
+  data class ArchivedEnvelope(val id: EnvelopeId) : TransactionError
 
   data class Unexpected(val cause: Throwable) : TransactionError
 }

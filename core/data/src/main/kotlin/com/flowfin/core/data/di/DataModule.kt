@@ -3,6 +3,7 @@ package com.flowfin.core.data.di
 import com.flowfin.core.data.AccountRepositoryImpl
 import com.flowfin.core.data.CategoryRepositoryImpl
 import com.flowfin.core.data.DebtRepositoryImpl
+import com.flowfin.core.data.EnvelopeRepositoryImpl
 import com.flowfin.core.data.IdGenerator
 import com.flowfin.core.data.PersonRepositoryImpl
 import com.flowfin.core.data.RecurringRepositoryImpl
@@ -13,11 +14,12 @@ import com.flowfin.core.data.UuidV7Generator
 import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.domain.repository.CategoryRepository
 import com.flowfin.core.domain.repository.DebtRepository
+import com.flowfin.core.domain.repository.EnvelopeRepository
 import com.flowfin.core.domain.repository.PersonRepository
 import com.flowfin.core.domain.repository.RecurringRepository
 import com.flowfin.core.domain.repository.SettingsRepository
 import com.flowfin.core.domain.repository.TransactionRepository
-import com.flowfin.core.domain.usecase.CreateBudget
+import com.flowfin.core.domain.usecase.CreateEnvelope
 import com.flowfin.core.domain.usecase.CreateCategory
 import com.flowfin.core.domain.usecase.CreatePerson
 import com.flowfin.core.domain.usecase.CreateRealAccount
@@ -63,17 +65,18 @@ val dataModule = module {
   }
   single<SettingsRepository> { SettingsRepositoryImpl(get()) }
   single<RecurringRepository> { RecurringRepositoryImpl(get(), get(), get(), get()) }
+  single<EnvelopeRepository> { EnvelopeRepositoryImpl(get(), get(), get(), get()) }
 
-  factory { RecordTransaction(get(), get(), get()) }
-  factory { CreateRealAccount(get()) }
-  factory { CreateBudget(get()) }
+  factory { RecordTransaction(get(), get(), get(), get()) }
+  factory { CreateRealAccount(get(), get()) }
+  factory { CreateEnvelope(get(), get()) }
   factory { CreatePerson(get()) }
   factory { CreateCategory(get()) }
   factory { RecordBorrow(get(), get(), get()) }
   factory { RecordLend(get(), get(), get()) }
   factory { RecordRepayment(get(), get()) }
-  factory { CreateRecurringSchedule(get(), get(), get(), get(), get()) }
+  factory { CreateRecurringSchedule(get(), get(), get(), get(), get(), get()) }
   factory { FireSchedule(get(), get(), get()) }
   factory { SkipSchedule(get(), get()) }
-  factory { ObserveBudgetStatus(get(), get(), get(), get(), get()) }
+  factory { ObserveBudgetStatus(get(), get(), get(), get()) }
 }

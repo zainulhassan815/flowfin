@@ -41,7 +41,7 @@ internal fun Notifier.postBudgetAlerts(
   val period = "${today.year}-${today.monthNumber}"
 
   budgets.forEach { status ->
-    val id = status.account.id.value.toString()
+    val id = status.envelope.id.value.toString()
     when {
       status.isOverspent -> {
         if (!log.isNew("budget:$id:over", period)) return@forEach
@@ -49,12 +49,12 @@ internal fun Notifier.postBudgetAlerts(
           kind = NotificationKind.BUDGET_ALERT,
           tag = "budget",
           id = "$id:over".hashCode(),
-          title = context.getString(R.string.notif_budget_over_title, status.account.name),
+          title = context.getString(R.string.notif_budget_over_title, status.envelope.name),
           body = context.getString(
             R.string.notif_budget_over_body,
             money.display(Money(-status.remaining.minorUnits)),
           ),
-          target = NotificationTarget.ACCOUNT,
+          target = NotificationTarget.BUDGET,
           targetId = id,
         )
       }
@@ -69,7 +69,7 @@ internal fun Notifier.postBudgetAlerts(
           id = "$id:low".hashCode(),
           title = context.getString(
             R.string.notif_budget_low_title,
-            status.account.name,
+            status.envelope.name,
             (status.fraction * 100).roundToInt(),
           ),
           body = context.getString(
@@ -77,7 +77,7 @@ internal fun Notifier.postBudgetAlerts(
             money.display(status.spent),
             money.display(status.funded),
           ),
-          target = NotificationTarget.ACCOUNT,
+          target = NotificationTarget.BUDGET,
           targetId = id,
         )
       }

@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.flowfin.core.navigation.AccountDetailRoute
+import com.flowfin.core.navigation.BudgetDetailRoute
 import com.flowfin.core.navigation.AccountsRoute
 import com.flowfin.core.navigation.AddAccountRoute
 import com.flowfin.core.navigation.HomeRoute
@@ -46,6 +47,7 @@ fun EntryProviderScope<NavKey>.homeEntry(navigator: Navigator) {
       onAllRecent = { navigator.navigate(TransactionsRoute) },
       onAddAccount = { navigator.navigate(AddAccountRoute) },
       onAccountClick = { id -> navigator.navigate(AccountDetailRoute(id.value.toString())) },
+      onBudgetClick = { id -> navigator.navigate(BudgetDetailRoute(id.value.toString())) },
       onTransactionClick = { id -> navigator.navigate(TransactionDetailRoute(id.value.toString())) },
       onPayPending = viewModel::payPending,
       onSettings = { navigator.navigate(SettingsRoute) },

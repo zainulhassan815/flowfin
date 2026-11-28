@@ -57,7 +57,7 @@ import com.flowfin.core.designsystem.component.FlowFinSwitch
 import com.flowfin.core.designsystem.component.FlowFinTextField
 import com.flowfin.core.designsystem.component.FlowFinTileIcon
 import com.flowfin.core.designsystem.theme.FlowFinTheme
-import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.CategoryId
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.asString
 import com.flowfin.core.ui.categoryColor
@@ -84,7 +84,7 @@ fun AddBudgetScreen(
   onNameChange: (String) -> Unit = {},
   onSelectIcon: (String) -> Unit = {},
   onSelectColor: (String) -> Unit = {},
-  onSelectParent: (AccountId) -> Unit = {},
+  onToggleCategory: (CategoryId) -> Unit = {},
   onToggleRefill: () -> Unit = {},
   onSelectRefillDay: (Int) -> Unit = {},
   onToggleFundNow: () -> Unit = {},
@@ -151,22 +151,26 @@ fun AddBudgetScreen(
       )
       Spacer(Modifier.height(16.dp))
 
+      val covered = state.selectedCategories
       FlowFinFormRow(
-        label = stringResource(R.string.add_budget_parent_label),
-        value = state.selectedParent?.name,
-        placeholder = stringResource(R.string.add_budget_parent_hint),
-        valueSub = stringResource(R.string.add_budget_parent_sub).takeIf { state.parent == null },
-        auxText = state.selectedParent?.balance,
-        leadingIcon = state.selectedParent?.let { parent ->
+        label = stringResource(R.string.add_budget_covers_label),
+        value = when (covered.size) {
+          0 -> null
+          1, 2 -> covered.joinToString { it.name }
+          else -> stringResource(R.string.add_budget_covers_count, covered.size)
+        },
+        placeholder = stringResource(R.string.add_budget_covers_hint),
+        valueSub = stringResource(R.string.add_budget_covers_sub).takeIf { covered.isEmpty() },
+        leadingIcon = covered.singleOrNull()?.let { only ->
           {
             FlowFinTileIcon(
-              icon = categoryIcon(parent.iconKey),
-              tint = categoryColor(parent.colorKey),
+              icon = categoryIcon(only.iconKey),
+              tint = categoryColor(only.colorKey),
               size = 28.dp,
             )
           }
         },
-        onClick = { focusManager.clearFocus(); onOpenSheet(AddBudgetSheet.Parent) },
+        onClick = { focusManager.clearFocus(); onOpenSheet(AddBudgetSheet.Categories) },
       )
       HorizontalDivider(color = palette.border)
 
@@ -204,7 +208,7 @@ fun AddBudgetScreen(
   }
 
   when (state.openSheet) {
-    AddBudgetSheet.Parent -> ParentSheet(state, onDismissSheet, onSelectParent)
+    AddBudgetSheet.Categories -> CategoriesSheet(state, onDismissSheet, onToggleCategory)
     AddBudgetSheet.RefillDay -> RefillDaySheet(state.refillDay, onDismissSheet, onSelectRefillDay)
     null -> Unit
   }
@@ -319,22 +323,28 @@ private fun RefillCard(
 }
 
 @Composable
-private fun ParentSheet(
+private fun CategoriesSheet(
   state: AddBudgetUiState,
   onDismiss: () -> Unit,
-  onSelect: (AccountId) -> Unit,
+  onToggle: (CategoryId) -> Unit,
 ) {
   FlowFinModalBottomSheet(onDismissRequest = onDismiss) {
-    FlowFinSheetHeader(title = stringResource(R.string.add_budget_parent_label), onClose = onDismiss)
-    Column(Modifier.padding(horizontal = 10.dp).padding(bottom = 16.dp)) {
-      state.parentOptions.forEach { option ->
+    FlowFinSheetHeader(title = stringResource(R.string.add_budget_covers_label), onClose = onDismiss)
+    Column(
+      Modifier
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 10.dp)
+        .padding(bottom = 16.dp),
+    ) {
+      state.categoryOptions.forEach { option ->
         FlowFinPickerRow(
           icon = categoryIcon(option.iconKey),
           name = option.name,
-          selected = option.id == state.parent,
-          amount = option.balance,
+          selected = option.id in state.categories,
+          // Picking a category that already draws on another budget moves it here.
+          meta = option.currentBudget?.let { stringResource(R.string.add_budget_covers_now_in, it) },
           tint = categoryColor(option.colorKey),
-          onClick = { onSelect(option.id) },
+          onClick = { onToggle(option.id) },
         )
       }
     }

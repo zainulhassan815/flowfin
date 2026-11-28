@@ -14,7 +14,10 @@ import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.AccountFlow
 import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.EnvelopeId
+import com.flowfin.core.model.GroupId
+import com.flowfin.core.model.TransactionSource
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
@@ -46,13 +49,14 @@ internal class FixedClock(private val instant: Instant) : Clock {
   override fun now(): Instant = instant
 }
 
-internal fun account(name: String, type: AccountType = AccountType.REAL): Account = Account(
+internal fun account(name: String, subtype: AccountSubtype = AccountSubtype.BANK): Account = Account(
   id = AccountId(Uuid.random()),
   name = name,
-  type = type,
+  subtype = subtype,
+  inBudget = true,
   currency = "PKR",
-  parentAccountId = null,
   openingBalance = Money.ZERO,
+  openingBalanceAt = EPOCH,
   color = null,
   icon = null,
   displayOrder = 0,
@@ -70,6 +74,7 @@ internal fun category(name: String, scope: CategoryScope, icon: String? = null, 
     icon = icon,
     color = color,
     displayOrder = 0,
+    defaultEnvelopeId = null,
     createdAt = EPOCH,
     updatedAt = EPOCH,
     archivedAt = null,
@@ -85,13 +90,18 @@ internal fun tx(
   note: String? = null,
 ): Transaction = Transaction(
   id = TransactionId(Uuid.random()),
+  groupId = GroupId(Uuid.random()),
   kind = kind,
   fromAccountId = from,
   toAccountId = to,
   amount = amount,
   categoryId = category,
+  envelopeId = null,
+  payee = null,
   note = note,
   recordedAt = recordedAt,
+  source = TransactionSource.MANUAL,
+  filedBy = null,
   recurringId = null,
   debtId = null,
   createdAt = recordedAt,
@@ -111,10 +121,10 @@ internal class FakeTransactionRepository(
   override fun observeCategoryTotals(kind: TransactionKind, startAt: Instant, endAt: Instant): Flow<List<CategoryTotal>> = throw NotImplementedError()
   override fun observeByAccount(accountId: AccountId, limit: Long, offset: Long): Flow<List<Transaction>> = throw NotImplementedError()
   override fun observeFlow(accountId: AccountId, startAt: Instant, endAt: Instant): Flow<AccountFlow> = throw NotImplementedError()
-  override fun observeExpenseByAccount(since: Instant): Flow<Map<AccountId, Money>> = throw NotImplementedError()
+  override fun observeByEnvelope(envelopeId: EnvelopeId, limit: Long): Flow<List<Transaction>> = throw NotImplementedError()
   override suspend fun getById(id: TransactionId): Transaction? = throw NotImplementedError()
   override suspend fun record(draft: TransactionDraft): Either<TransactionError, Transaction> = throw NotImplementedError()
-  override suspend fun updateContent(id: TransactionId, amount: Money, categoryId: CategoryId?, note: String?, recordedAt: Instant): Either<TransactionError, Unit> = throw NotImplementedError()
+  override suspend fun updateContent(id: TransactionId, amount: Money, categoryId: CategoryId?, envelopeId: EnvelopeId?, note: String?, recordedAt: Instant): Either<TransactionError, Unit> = throw NotImplementedError()
   override suspend fun delete(id: TransactionId): Either<TransactionError, Unit> = throw NotImplementedError()
 }
 
@@ -123,13 +133,10 @@ internal class FakeAccountRepository(
 ) : AccountRepository {
   override fun observeActiveAccounts(): Flow<List<Account>> = flowOf(accounts)
   override fun observeBalances(): Flow<List<AccountBalance>> = throw NotImplementedError()
-  override fun observeAccountsByType(type: AccountType): Flow<List<Account>> = throw NotImplementedError()
-  override fun observeBudgets(parent: AccountId): Flow<List<Account>> = throw NotImplementedError()
-  override fun observeTotalBalance(): Flow<Money> = throw NotImplementedError()
   override suspend fun getById(id: AccountId): Account? = throw NotImplementedError()
   override suspend fun balanceOf(id: AccountId): Money? = throw NotImplementedError()
   override suspend fun activeNameExists(name: String): Boolean = throw NotImplementedError()
-  override suspend fun create(name: String, type: AccountType, currency: String, parentAccountId: AccountId?, openingBalance: Money, color: String?, icon: String?, displayOrder: Int): Either<AccountError, Account> = throw NotImplementedError()
+  override suspend fun create(name: String, subtype: AccountSubtype, inBudget: Boolean, currency: String, openingBalance: Money, openingBalanceAt: Instant, color: String?, icon: String?, displayOrder: Int): Either<AccountError, Account> = throw NotImplementedError()
   override suspend fun updateBasics(id: AccountId, name: String, color: String?, icon: String?, displayOrder: Int): Either<AccountError, Unit> = throw NotImplementedError()
   override suspend fun archive(id: AccountId): Either<AccountError, Unit> = throw NotImplementedError()
   override suspend fun unarchive(id: AccountId): Either<AccountError, Unit> = throw NotImplementedError()
@@ -159,6 +166,7 @@ internal class FakeCategoryRepository(
   override suspend fun getById(id: CategoryId): Category? = throw NotImplementedError()
   override suspend fun createCustom(name: String, scope: CategoryScope, icon: String?, color: String?, displayOrder: Int): Either<CategoryError, Category> = throw NotImplementedError()
   override suspend fun updateCustom(id: CategoryId, name: String, icon: String?, color: String?, displayOrder: Int): Either<CategoryError, Unit> = throw NotImplementedError()
+  override suspend fun setDefaultEnvelope(id: CategoryId, envelope: EnvelopeId?): Either<CategoryError, Unit> = throw NotImplementedError()
   override suspend fun archive(id: CategoryId): Either<CategoryError, Unit> = throw NotImplementedError()
   override suspend fun unarchive(id: CategoryId): Either<CategoryError, Unit> = throw NotImplementedError()
 }

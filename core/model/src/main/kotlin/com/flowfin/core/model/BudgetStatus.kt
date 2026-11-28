@@ -3,18 +3,18 @@ package com.flowfin.core.model
 /**
  * A budget envelope measured against what funds it.
  *
- * The window depends on whether the budget has a funding schedule. One that
- * refills every month is measured against **this month** — [spent] since the
- * month began, [funded] the declared refill. One that doesn't has no period to
- * measure, so it keeps the lifetime picture: everything ever spent out of it,
- * against everything ever put in ([remaining] + [spent]).
+ * The window depends on whether the budget has a monthly figure — a funding
+ * schedule or a [Envelope.monthlyTarget]. One that has it is measured against
+ * **this month**: [spent] since the month began, [funded] the monthly figure.
+ * One that doesn't has no period to measure, so it keeps the lifetime picture:
+ * everything spent out of it against everything put in ([remaining] + [spent]).
  *
- * Scoping both halves to the month without a schedule would read worse than the
- * lifetime figure, not better: an envelope carrying money forward would show a
- * balance larger than its own denominator.
+ * Scoping both halves to the month without a monthly figure would read worse than
+ * the lifetime one: an envelope carrying money forward would show a balance larger
+ * than its own denominator.
  */
 data class BudgetStatus(
-  val account: Account,
+  val envelope: Envelope,
   val remaining: Money,
   val spent: Money,
   val funded: Money,

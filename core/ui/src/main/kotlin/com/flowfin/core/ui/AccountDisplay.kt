@@ -2,41 +2,56 @@ package com.flowfin.core.ui
 
 import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountBalance
-import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.Envelope
+import com.flowfin.core.model.EnvelopeBalance
 
 /**
- * Display mapping for accounts, shared by every surface that shows one (Home,
- * Accounts list, Account detail). The icon/colour key defaults and the budget's
- * parent-name lookup live here so all three stay in lockstep — features pass the
- * keys to `categoryIcon` / `categoryColor`.
+ * Display mapping for accounts and budgets, shared by every surface that shows
+ * one (Home, Accounts list, detail screens). The icon/colour key defaults live
+ * here so they stay in lockstep — features pass the keys to `categoryIcon` /
+ * `categoryColor`.
  */
 
-/** Stored icon key, or the type's default (budgets read as an envelope/wallet). */
-fun Account.iconKey(): String = icon ?: if (isBudget) "wallet" else "bank"
+/** Stored icon key, or the subtype's default. */
+fun Account.iconKey(): String = icon ?: when (subtype) {
+  AccountSubtype.CASH, AccountSubtype.WALLET -> "wallet"
+  else -> "bank"
+}
 
-/** Stored colour key, or the type's default. */
-fun Account.colorKey(): String = color ?: if (isBudget) "other" else "bank"
+/** Stored colour key, or the subtype's default. */
+fun Account.colorKey(): String = color ?: if (subtype == AccountSubtype.CASH) "cash" else "bank"
 
-/** A budget's parent-account name (for the card's meta line); empty for real accounts. */
-fun Account.parentName(accountsById: Map<AccountId, Account>): String =
-  if (isBudget) parentAccountId?.let { accountsById[it]?.name }.orEmpty() else ""
+/** A budget's icon key, defaulting to an envelope/wallet. */
+fun Envelope.iconKey(): String = icon ?: "wallet"
 
-/**
- * Maps an [AccountBalance] to its display card. [progress] is set only for budget
- * envelopes shown as boxed cards (spend vs. funded) and defaults to none.
- */
-fun AccountBalance.toCardUi(
-  accountsById: Map<AccountId, Account>,
-  money: MoneyFormatter,
-  progress: BudgetProgressUi? = null,
-): AccountCardUi = AccountCardUi(
-  id = account.id,
+/** A budget's colour key. */
+fun Envelope.colorKey(): String = color ?: "other"
+
+/** Maps an [AccountBalance] to its display card. */
+fun AccountBalance.toCardUi(money: MoneyFormatter): AccountCardUi = AccountCardUi(
+  id = CardId.Account(account.id),
   name = account.name,
-  meta = account.parentName(accountsById),
+  meta = "",
   balanceWhole = money.whole(balance),
   balanceDecimal = money.fraction(balance),
   iconKey = account.iconKey(),
   colorKey = account.colorKey(),
-  isBudget = account.isBudget,
+  isBudget = false,
+)
+
+/**
+ * Maps an [EnvelopeBalance] to its display card. [progress] is set for budgets shown
+ * as boxed cards (spend vs. funded) and defaults to none.
+ */
+fun EnvelopeBalance.toCardUi(money: MoneyFormatter, progress: BudgetProgressUi? = null): AccountCardUi = AccountCardUi(
+  id = CardId.Budget(envelope.id),
+  name = envelope.name,
+  meta = "",
+  balanceWhole = money.whole(balance),
+  balanceDecimal = money.fraction(balance),
+  iconKey = envelope.iconKey(),
+  colorKey = envelope.colorKey(),
+  isBudget = true,
   progress = progress,
 )

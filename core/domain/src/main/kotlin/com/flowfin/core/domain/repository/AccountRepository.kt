@@ -5,14 +5,15 @@ import com.flowfin.core.domain.error.AccountError
 import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.AccountSubtype
 import com.flowfin.core.model.Money
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.Instant
 
 /**
  * Accounts and their computed balances. Read streams are plain [Flow]s — a local
  * SQLite select doesn't produce a domain error. Writes return [Either] because
- * they can (duplicate name, bad parent, …).
+ * they can (duplicate name, …).
  *
  * Ids and `created_at` / `updated_at` are assigned inside the implementation.
  */
@@ -23,13 +24,6 @@ interface AccountRepository {
   /** Active accounts with balances — powers the Home grid and Accounts list. */
   fun observeBalances(): Flow<List<AccountBalance>>
 
-  fun observeAccountsByType(type: AccountType): Flow<List<Account>>
-
-  fun observeBudgets(parent: AccountId): Flow<List<Account>>
-
-  /** Headline "Total": sum across all active accounts (REAL + BUDGET). */
-  fun observeTotalBalance(): Flow<Money>
-
   suspend fun getById(id: AccountId): Account?
 
   suspend fun balanceOf(id: AccountId): Money?
@@ -39,10 +33,11 @@ interface AccountRepository {
 
   suspend fun create(
     name: String,
-    type: AccountType,
+    subtype: AccountSubtype,
+    inBudget: Boolean,
     currency: String,
-    parentAccountId: AccountId?,
     openingBalance: Money,
+    openingBalanceAt: Instant,
     color: String?,
     icon: String?,
     displayOrder: Int,

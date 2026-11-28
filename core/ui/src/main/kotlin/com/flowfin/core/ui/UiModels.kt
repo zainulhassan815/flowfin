@@ -3,6 +3,7 @@ package com.flowfin.core.ui
 import com.flowfin.core.designsystem.component.BudgetProgress
 import com.flowfin.core.designsystem.component.TransactionKind
 import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.TransactionId
 
 /**
@@ -11,11 +12,17 @@ import com.flowfin.core.model.TransactionId
  * [categoryIcon] / [categoryColor]. [TxRowUi.kind] is the design-system row kind
  * (the 3-way colour bucket), already mapped from the domain kind. [TxRowUi.name] is
  * a [UiText] because it may be either a user-named category or an app-owned kind
- * label (Transfer, Allocation, …) that has to come from resources.
+ * label (Transfer, Refund, …) that has to come from resources.
  */
 
+/** What a card stands for — an account, or a budget envelope — so a tap can route to the right detail. */
+sealed interface CardId {
+  data class Account(val id: AccountId) : CardId
+  data class Budget(val id: EnvelopeId) : CardId
+}
+
 data class AccountCardUi(
-  val id: AccountId,
+  val id: CardId,
   val name: String,
   val meta: String,
   val balanceWhole: String,

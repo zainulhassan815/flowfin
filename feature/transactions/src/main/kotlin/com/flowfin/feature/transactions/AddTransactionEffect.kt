@@ -21,5 +21,7 @@ internal fun TransactionError.toMessage(): UiText = when (this) {
   TransactionError.CurrencyMismatch -> UiText.Res(R.string.add_tx_error_currency_mismatch)
   is TransactionError.CategoryNotFound -> UiText.Res(R.string.add_tx_error_category_not_found)
   TransactionError.CategoryScopeMismatch -> UiText.Res(R.string.add_tx_error_category_scope)
+  is TransactionError.EnvelopeNotFound -> UiText.Res(R.string.add_tx_error_budget_not_found)
+  is TransactionError.ArchivedEnvelope -> UiText.Res(R.string.add_tx_error_budget_archived)
   is TransactionError.Unexpected -> UiText.Res(R.string.add_tx_error_generic)
 }

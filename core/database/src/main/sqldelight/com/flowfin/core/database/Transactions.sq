@@ -1,26 +1,43 @@
 import com.flowfin.core.model.AccountId;
 import com.flowfin.core.model.CategoryId;
 import com.flowfin.core.model.DebtId;
+import com.flowfin.core.model.EnvelopeId;
+import com.flowfin.core.model.FiledBy;
+import com.flowfin.core.model.GroupId;
 import com.flowfin.core.model.RecurringScheduleId;
 import com.flowfin.core.model.TransactionId;
 import com.flowfin.core.model.TransactionKind;
+import com.flowfin.core.model.TransactionSource;
 import kotlinx.datetime.Instant;
 
--- The ledger. One row per cash event. `kind` discriminates the nine
+-- The ledger. One row per movement of real money. `kind` discriminates the
 -- event shapes; nullability is enforced per-kind by CHECK.
+--
+-- Every row belongs to a group (`group_id`, equal to its own id when alone).
+-- Rows written together — a bill split into an expense and three loans, a
+-- withdrawal and its fee — share one, so they're undone together and a single
+-- captured message can point at all of them.
+--
+-- `envelope_id` is stamped when the row is written (the category supplies the
+-- default) so moving a category to another envelope never rewrites history.
 --
 -- `debt_id` is a deferred FK so a debt and its origin transaction can be
 -- inserted inside one `db.transaction { ... }`.
 
 CREATE TABLE transactions (
   id              BLOB    AS TransactionId        NOT NULL PRIMARY KEY,
+  group_id        BLOB    AS GroupId              NOT NULL,
   kind            TEXT    AS TransactionKind      NOT NULL,
   from_account_id BLOB    AS AccountId                     REFERENCES accounts(id)            ON DELETE RESTRICT,
   to_account_id   BLOB    AS AccountId                     REFERENCES accounts(id)            ON DELETE RESTRICT,
   amount_minor    INTEGER                          NOT NULL,
   category_id     BLOB    AS CategoryId                    REFERENCES categories(id)          ON DELETE SET NULL,
+  envelope_id     BLOB    AS EnvelopeId                    REFERENCES envelopes(id)           ON DELETE RESTRICT,
+  payee           TEXT,
   note            TEXT,
   recorded_at     INTEGER AS Instant               NOT NULL,
+  source          TEXT    AS TransactionSource     NOT NULL DEFAULT 'MANUAL',
+  filed_by        TEXT    AS FiledBy,
   recurring_id    BLOB    AS RecurringScheduleId           REFERENCES recurring_schedules(id) ON DELETE SET NULL,
   debt_id         BLOB    AS DebtId,
   created_at      INTEGER AS Instant               NOT NULL,
@@ -30,35 +47,41 @@ CREATE TABLE transactions (
   CHECK (amount_minor > 0),
 
   CHECK (kind IN (
-    'INCOME', 'EXPENSE', 'TRANSFER',
-    'ALLOCATION', 'REALLOCATION',
+    'INCOME', 'EXPENSE', 'REFUND', 'TRANSFER', 'ADJUSTMENT',
     'DEBT_BORROW', 'DEBT_LEND',
     'DEBT_REPAY_OUT', 'DEBT_REPAY_IN'
   )),
 
+  CHECK (source IN ('MANUAL', 'CAPTURE', 'RECURRING', 'IMPORT', 'SYSTEM')),
+
   -- Per-kind nullability shape.
   CHECK (
-    (kind = 'INCOME'         AND from_account_id IS NULL     AND to_account_id IS NOT NULL AND category_id IS NOT NULL AND debt_id IS NULL)
-    OR (kind = 'EXPENSE'         AND from_account_id IS NOT NULL AND to_account_id IS NULL     AND category_id IS NOT NULL AND debt_id IS NULL)
-    OR (kind = 'TRANSFER'        AND from_account_id IS NOT NULL AND to_account_id IS NOT NULL AND category_id IS NULL     AND debt_id IS NULL)
-    OR (kind = 'ALLOCATION'      AND from_account_id IS NOT NULL AND to_account_id IS NOT NULL AND category_id IS NULL     AND debt_id IS NULL)
-    OR (kind = 'REALLOCATION'    AND from_account_id IS NOT NULL AND to_account_id IS NOT NULL AND category_id IS NULL     AND debt_id IS NULL)
+    (kind = 'INCOME'         AND from_account_id IS NULL     AND to_account_id IS NOT NULL AND category_id IS NOT NULL AND envelope_id IS NULL AND debt_id IS NULL)
+    OR (kind = 'EXPENSE'         AND from_account_id IS NOT NULL AND to_account_id IS NULL     AND category_id IS NOT NULL                         AND debt_id IS NULL)
+    -- A refund returns money for something bought: an expense category, and it
+    -- credits the envelope the purchase came out of.
+    OR (kind = 'REFUND'          AND from_account_id IS NULL     AND to_account_id IS NOT NULL AND category_id IS NOT NULL                         AND debt_id IS NULL)
+    -- A transfer may carry an envelope only when money leaves the pool for an
+    -- off-budget account (a trigger checks the accounts' in_budget flags).
+    OR (kind = 'TRANSFER'        AND from_account_id IS NOT NULL AND to_account_id IS NOT NULL AND category_id IS NULL                             AND debt_id IS NULL)
+    -- An adjustment corrects one account to match reality (a cash count, a bank
+    -- balance): exactly one side, never categorised or budgeted.
+    OR (kind = 'ADJUSTMENT'      AND ((from_account_id IS NULL) != (to_account_id IS NULL)) AND category_id IS NULL AND envelope_id IS NULL AND debt_id IS NULL)
     -- Debt kinds: the structurally-impossible side is always NULL (a borrow can
     -- never move money out of your own account, etc.); the other side is
     -- optional — off-book debts/repayments (no linked account) leave it NULL too.
-    OR (kind = 'DEBT_BORROW'     AND from_account_id IS NULL                                    AND category_id IS NULL     AND debt_id IS NOT NULL)
-    OR (kind = 'DEBT_LEND'       AND to_account_id IS NULL                                       AND category_id IS NULL     AND debt_id IS NOT NULL)
-    OR (kind = 'DEBT_REPAY_OUT'  AND to_account_id IS NULL                                       AND category_id IS NULL     AND debt_id IS NOT NULL)
-    OR (kind = 'DEBT_REPAY_IN'   AND from_account_id IS NULL                                    AND category_id IS NULL     AND debt_id IS NOT NULL)
+    OR (kind = 'DEBT_BORROW'     AND from_account_id IS NULL                                    AND category_id IS NULL     AND envelope_id IS NULL AND debt_id IS NOT NULL)
+    OR (kind = 'DEBT_LEND'       AND to_account_id IS NULL                                       AND category_id IS NULL     AND envelope_id IS NULL AND debt_id IS NOT NULL)
+    OR (kind = 'DEBT_REPAY_OUT'  AND to_account_id IS NULL                                       AND category_id IS NULL     AND envelope_id IS NULL AND debt_id IS NOT NULL)
+    OR (kind = 'DEBT_REPAY_IN'   AND from_account_id IS NULL                                    AND category_id IS NULL     AND envelope_id IS NULL AND debt_id IS NOT NULL)
   ),
 
   -- Recurring schedules don't fire debt payments in v0.
   CHECK (recurring_id IS NULL OR debt_id IS NULL),
 
-  -- Only INCOME / EXPENSE / ALLOCATION rows are linked to a schedule. Allocation
-  -- is here because a budget funds itself on a schedule ("Food, Rs 28,000, the
-  -- 1st"), which is a recurring move from a real account into its envelope.
-  CHECK ((kind IN ('INCOME', 'EXPENSE', 'ALLOCATION')) OR recurring_id IS NULL),
+  -- Only INCOME / EXPENSE rows are fired by a schedule. Budget funding is an
+  -- assignment now, not a ledger row.
+  CHECK ((kind IN ('INCOME', 'EXPENSE')) OR recurring_id IS NULL),
 
   -- No self-loops.
   CHECK (from_account_id IS NULL OR to_account_id IS NULL OR from_account_id != to_account_id)
@@ -68,6 +91,8 @@ CREATE INDEX tx_recorded_at       ON transactions(recorded_at DESC);
 CREATE INDEX tx_from_recorded     ON transactions(from_account_id, recorded_at DESC);
 CREATE INDEX tx_to_recorded       ON transactions(to_account_id,   recorded_at DESC);
 CREATE INDEX tx_category_recorded ON transactions(category_id, recorded_at DESC) WHERE category_id IS NOT NULL;
+CREATE INDEX tx_envelope_recorded ON transactions(envelope_id, recorded_at DESC) WHERE envelope_id IS NOT NULL;
+CREATE INDEX tx_group             ON transactions(group_id);
 CREATE INDEX tx_debt              ON transactions(debt_id)      WHERE debt_id      IS NOT NULL;
 CREATE INDEX tx_recurring         ON transactions(recurring_id) WHERE recurring_id IS NOT NULL;
 CREATE INDEX tx_kind_recorded     ON transactions(kind, recorded_at DESC);
@@ -105,7 +130,7 @@ BEGIN
   SELECT CASE
     WHEN new.kind = 'INCOME'  AND (SELECT scope FROM categories WHERE id = new.category_id) != 'INCOME'
       THEN RAISE(ABORT, 'INCOME row needs INCOME-scope category')
-    WHEN new.kind = 'EXPENSE' AND (SELECT scope FROM categories WHERE id = new.category_id) != 'EXPENSE'
+    WHEN new.kind IN ('EXPENSE', 'REFUND') AND (SELECT scope FROM categories WHERE id = new.category_id) != 'EXPENSE'
       THEN RAISE(ABORT, 'EXPENSE row needs EXPENSE-scope category')
   END;
 END;
@@ -117,20 +142,8 @@ BEGIN
   SELECT CASE
     WHEN new.kind = 'INCOME'  AND (SELECT scope FROM categories WHERE id = new.category_id) != 'INCOME'
       THEN RAISE(ABORT, 'INCOME row needs INCOME-scope category')
-    WHEN new.kind = 'EXPENSE' AND (SELECT scope FROM categories WHERE id = new.category_id) != 'EXPENSE'
+    WHEN new.kind IN ('EXPENSE', 'REFUND') AND (SELECT scope FROM categories WHERE id = new.category_id) != 'EXPENSE'
       THEN RAISE(ABORT, 'EXPENSE row needs EXPENSE-scope category')
-  END;
-END;
-
--- A REALLOCATION must stay within one real parent.
-CREATE TRIGGER tx_reallocation_same_parent_ins
-BEFORE INSERT ON transactions
-WHEN new.kind = 'REALLOCATION'
-BEGIN
-  SELECT CASE
-    WHEN (SELECT parent_account_id FROM accounts WHERE id = new.from_account_id)
-       != (SELECT parent_account_id FROM accounts WHERE id = new.to_account_id)
-    THEN RAISE(ABORT, 'reallocation must stay within the same real parent')
   END;
 END;
 
@@ -156,6 +169,42 @@ BEGIN
   END;
 END;
 
+
+-- An envelope and the account its money moves through share a currency.
+CREATE TRIGGER tx_envelope_currency_ins
+BEFORE INSERT ON transactions
+WHEN new.envelope_id IS NOT NULL
+BEGIN
+  SELECT CASE
+    WHEN (SELECT currency FROM envelopes WHERE id = new.envelope_id)
+       != (SELECT currency FROM accounts WHERE id = COALESCE(new.from_account_id, new.to_account_id))
+    THEN RAISE(ABORT, 'envelope currency must match account')
+  END;
+END;
+
+CREATE TRIGGER tx_envelope_currency_upd
+BEFORE UPDATE OF envelope_id, from_account_id, to_account_id ON transactions
+WHEN new.envelope_id IS NOT NULL
+BEGIN
+  SELECT CASE
+    WHEN (SELECT currency FROM envelopes WHERE id = new.envelope_id)
+       != (SELECT currency FROM accounts WHERE id = COALESCE(new.from_account_id, new.to_account_id))
+    THEN RAISE(ABORT, 'envelope currency must match account')
+  END;
+END;
+
+-- A transfer draws on an envelope only when it takes money out of the pool:
+-- from an in-budget account into an off-budget one (a savings goal).
+CREATE TRIGGER tx_envelope_transfer_leaves_pool_ins
+BEFORE INSERT ON transactions
+WHEN new.kind = 'TRANSFER' AND new.envelope_id IS NOT NULL
+BEGIN
+  SELECT CASE
+    WHEN (SELECT in_budget FROM accounts WHERE id = new.from_account_id) != 1
+      OR (SELECT in_budget FROM accounts WHERE id = new.to_account_id)   != 0
+    THEN RAISE(ABORT, 'a budgeted transfer must leave the budget')
+  END;
+END;
 
 selectById:
 SELECT *
@@ -199,10 +248,10 @@ FROM transactions
 WHERE recorded_at >= :startAt AND recorded_at < :endAt
 GROUP BY kind;
 
--- Net change to the headline total over a range. Internal moves (transfers,
--- allocations, reallocations) net to zero across REAL + BUDGET, so only the
--- external flows count: money entering the system is +, money leaving is −.
--- This equals the change in `totalBalance` across the same window. Off-book
+-- Net change from money flowing in and out over a range: entering is +, leaving
+-- is −. Transfers between your own accounts net to zero, and adjustments are
+-- corrections rather than flows, so neither counts — the same rule the ledger's
+-- month net applies. Off-book
 -- debt rows (no linked account — see the per-kind CHECK above) contribute 0:
 -- they never touched an account, so counting them here would move this figure
 -- without moving any actual balance.
@@ -210,6 +259,7 @@ netChangeInRange:
 SELECT COALESCE(SUM(
   CASE kind
     WHEN 'INCOME'         THEN  amount_minor
+    WHEN 'REFUND'         THEN  amount_minor
     WHEN 'DEBT_BORROW'    THEN CASE WHEN to_account_id   IS NOT NULL THEN  amount_minor ELSE 0 END
     WHEN 'DEBT_REPAY_IN'  THEN CASE WHEN to_account_id   IS NOT NULL THEN  amount_minor ELSE 0 END
     WHEN 'EXPENSE'        THEN -amount_minor
@@ -233,21 +283,15 @@ FROM transactions
 WHERE (from_account_id = :accountId OR to_account_id = :accountId)
   AND recorded_at >= :startAt AND recorded_at < :endAt;
 
--- Expense outflow per account since :since — drives budget-envelope progress.
--- An envelope funded on a schedule is measured against the current month; one
--- without a schedule has no period to measure, and passes the epoch to get the
--- all-time figure its lifetime funding is the counterpart to.
-expenseByAccount:
-SELECT from_account_id AS account_id, COALESCE(SUM(amount_minor), 0) AS spent_minor
-FROM transactions
-WHERE kind = 'EXPENSE' AND from_account_id IS NOT NULL AND recorded_at >= :since
-GROUP BY from_account_id;
-
--- Expense breakdown by category, for Reports.
+-- Expense breakdown by category, for Reports. Refunds net against the category
+-- they came back to, so a returned purchase doesn't read as spending.
 expensesByCategoryInRange:
-SELECT category_id, COALESCE(SUM(amount_minor), 0) AS total_minor, COUNT(*) AS count
+SELECT
+  category_id,
+  COALESCE(SUM(CASE kind WHEN 'REFUND' THEN -amount_minor ELSE amount_minor END), 0) AS total_minor,
+  COUNT(*) AS count
 FROM transactions
-WHERE kind = 'EXPENSE'
+WHERE kind IN ('EXPENSE', 'REFUND')
   AND recorded_at >= :startAt
   AND recorded_at <  :endAt
   AND category_id IS NOT NULL
@@ -301,17 +345,33 @@ FROM transactions
 WHERE recurring_id = ?
 ORDER BY recorded_at DESC, created_at DESC;
 
+-- Rows spent from (or refunded to) one envelope, newest first — Budget detail.
+byEnvelope:
+SELECT *
+FROM transactions
+WHERE envelope_id = :envelopeId
+ORDER BY recorded_at DESC, created_at DESC
+LIMIT :limit;
+
+-- Every row written together with this one.
+byGroup:
+SELECT *
+FROM transactions
+WHERE group_id = ?
+ORDER BY created_at;
+
 insert:
 INSERT INTO transactions (
-  id, kind, from_account_id, to_account_id, amount_minor,
-  category_id, note, recorded_at, recurring_id, debt_id,
-  created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  id, group_id, kind, from_account_id, to_account_id, amount_minor,
+  category_id, envelope_id, payee, note, recorded_at, source, filed_by,
+  recurring_id, debt_id, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateContent:
 UPDATE transactions
 SET amount_minor = :amountMinor,
     category_id  = :categoryId,
+    envelope_id  = :envelopeId,
     note         = :note,
     recorded_at  = :recordedAt,
     updated_at   = :updatedAt
@@ -326,6 +386,9 @@ WHERE id = :id;
 
 delete:
 DELETE FROM transactions WHERE id = ?;
+
+deleteGroup:
+DELETE FROM transactions WHERE group_id = ?;
 
 -- Deleting a debt cascades here first — `transactions.debt_id` has no ON DELETE
 -- CASCADE (a debt's own history shouldn't vanish by accident elsewhere), so the

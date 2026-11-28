@@ -70,8 +70,8 @@
   <!-- Transaction-kind row names — kinds with no user-named category of their
        own (shared by Home and Account detail). -->
   <string name="tx_transfer">Transfer</string>
-  <string name="tx_allocation">Allocation</string>
-  <string name="tx_reallocation">Reallocation</string>
+  <string name="tx_refund">Refund · %1$s</string>
+  <string name="tx_adjustment">Balance adjustment</string>
   <string name="tx_debt">Debt</string>
   <string name="tx_debt_borrow">Borrowed from %1$s</string>
   <string name="tx_debt_lend">Lent to %1$s</string>
@@ -132,9 +132,11 @@
   <string name="add_budget_amount_label">Fund it with</string>
   <string name="add_budget_name_label">Name</string>
   <string name="add_budget_name_hint">e.g. Food</string>
-  <string name="add_budget_parent_label">From</string>
-  <string name="add_budget_parent_hint">Which account?</string>
-  <string name="add_budget_parent_sub">The real account it draws from</string>
+  <string name="add_budget_covers_label">Covers</string>
+  <string name="add_budget_covers_hint">Which spending?</string>
+  <string name="add_budget_covers_sub">Categories that draw on it</string>
+  <string name="add_budget_covers_count">%1$d categories</string>
+  <string name="add_budget_covers_now_in">Now in %1$s</string>
   <string name="add_budget_icon_label">Icon</string>
   <string name="add_budget_colour_label">Colour</string>
   <string name="add_budget_refill_title">Refill every month</string>
@@ -145,9 +147,8 @@
   <string name="add_budget_fund_now">Fund it today too</string>
   <string name="add_budget_submit">Create budget</string>
   <string name="add_budget_blocked_name">Give the budget a name</string>
-  <string name="add_budget_blocked_parent">Choose the account it draws from</string>
   <string name="add_budget_blocked_amount">Enter an amount to fund it with</string>
-  <string name="add_budget_duplicate_name">An account called “%1$s” already exists</string>
+  <string name="add_budget_duplicate_name">A budget called “%1$s” already exists</string>
   <string name="add_budget_error_generic">Couldn\'t create the budget. Please try again.</string>
   <string name="add_budget_day_of_month">%1$d of every month</string>
 
@@ -219,6 +220,9 @@
   <!-- Form rows + their picker sheets -->
   <string name="add_tx_field_from">From</string>
   <string name="add_tx_field_to">To</string>
+  <string name="add_tx_field_budget">Budget</string>
+  <string name="add_tx_hint_budget">Unbudgeted</string>
+  <string name="add_tx_budget_none">No budget</string>
   <string name="add_tx_field_category">Category</string>
   <string name="add_tx_field_date">Date</string>
   <string name="add_tx_field_note">Note</string>
@@ -234,6 +238,8 @@
   <string name="add_tx_error_currency_mismatch">Those accounts use different currencies.</string>
   <string name="add_tx_error_category_not_found">That category no longer exists.</string>
   <string name="add_tx_error_category_scope">Pick a category for this type.</string>
+  <string name="add_tx_error_budget_not_found">That budget no longer exists</string>
+  <string name="add_tx_error_budget_archived">That budget has been archived</string>
   <string name="add_tx_error_generic">Couldn\'t save. Please try again.</string>
 
   <!-- Recurring schedules (tab) -->
@@ -334,8 +340,8 @@
   <string name="tx_detail_kind_expense">Expense</string>
   <string name="tx_detail_kind_income">Income</string>
   <string name="tx_detail_kind_transfer">Transfer</string>
-  <string name="tx_detail_kind_allocation">Allocation</string>
-  <string name="tx_detail_kind_reallocation">Reallocation</string>
+  <string name="tx_detail_kind_refund">Refund</string>
+  <string name="tx_detail_kind_adjustment">Balance adjustment</string>
   <string name="tx_detail_kind_debt">Debt</string>
   <!-- Money-path rail roles. -->
   <string name="tx_detail_role_paid_from">Paid from</string>
@@ -343,8 +349,6 @@
   <string name="tx_detail_role_received_in">Received in</string>
   <string name="tx_detail_role_from">From</string>
   <string name="tx_detail_role_to">To</string>
-  <string name="tx_detail_role_from_envelope">From envelope</string>
-  <string name="tx_detail_role_to_envelope">To envelope</string>
   <string name="tx_detail_role_debt">Debt</string>
   <!-- Hero date, e.g. "Sat · 27 Dec 2026" (weekday · day month year). -->
   <string name="tx_detail_date">%1$s · %2$d %3$s %4$d</string>

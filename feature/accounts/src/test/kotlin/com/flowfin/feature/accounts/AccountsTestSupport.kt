@@ -1,5 +1,12 @@
 package com.flowfin.feature.accounts
 
+import com.flowfin.core.domain.error.EnvelopeError
+import com.flowfin.core.domain.repository.EnvelopeRepository
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.Assignment
+import com.flowfin.core.model.Envelope
+import com.flowfin.core.model.EnvelopeBalance
+import com.flowfin.core.model.EnvelopeId
 import app.cash.turbine.ReceiveTurbine
 import arrow.core.Either
 import com.flowfin.core.domain.error.AccountError
@@ -16,7 +23,6 @@ import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.AccountFlow
 import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
@@ -56,18 +62,18 @@ internal class FixedClock(private val instant: Instant) : Clock {
 
 internal fun account(
   name: String,
-  type: AccountType = AccountType.REAL,
-  parent: AccountId? = null,
+  subtype: AccountSubtype = AccountSubtype.BANK,
   icon: String? = null,
   color: String? = null,
   createdAt: Instant = EPOCH,
 ): Account = Account(
   id = AccountId(Uuid.random()),
   name = name,
-  type = type,
+  subtype = subtype,
+  inBudget = true,
   currency = "PKR",
-  parentAccountId = parent,
   openingBalance = Money.ZERO,
+  openingBalanceAt = createdAt,
   color = color,
   icon = icon,
   displayOrder = 0,
@@ -88,6 +94,21 @@ internal fun category(
   isDefault = false,
   icon = icon,
   color = color,
+  displayOrder = 0,
+  defaultEnvelopeId = null,
+  createdAt = EPOCH,
+  updatedAt = EPOCH,
+  archivedAt = null,
+)
+
+internal fun envelope(name: String, monthlyTarget: Money? = null): Envelope = Envelope(
+  id = EnvelopeId(Uuid.random()),
+  name = name,
+  currency = "PKR",
+  monthlyTarget = monthlyTarget,
+  startedAt = EPOCH,
+  color = null,
+  icon = null,
   displayOrder = 0,
   createdAt = EPOCH,
   updatedAt = EPOCH,
@@ -114,27 +135,27 @@ internal class FakeAccountRepository(
 
   override suspend fun create(
     name: String,
-    type: AccountType,
+    subtype: AccountSubtype,
+    inBudget: Boolean,
     currency: String,
-    parentAccountId: AccountId?,
     openingBalance: Money,
+    openingBalanceAt: Instant,
     color: String?,
     icon: String?,
     displayOrder: Int,
   ): Either<AccountError, Account> {
     if (accountsFlow.value.any { it.name == name }) return Either.Left(AccountError.DuplicateName(name))
-    val created = account(name, type, parentAccountId, icon, color).copy(
+    val created = account(name, subtype, icon, color).copy(
+      inBudget = inBudget,
       currency = currency,
       openingBalance = openingBalance,
+      openingBalanceAt = openingBalanceAt,
       displayOrder = displayOrder,
     )
     accountsFlow.update { it + created }
     return Either.Right(created)
   }
 
-  override fun observeAccountsByType(type: AccountType): Flow<List<Account>> = throw NotImplementedError()
-  override fun observeBudgets(parent: AccountId): Flow<List<Account>> = throw NotImplementedError()
-  override fun observeTotalBalance(): Flow<Money> = throw NotImplementedError()
   override suspend fun balanceOf(id: AccountId): Money? = throw NotImplementedError()
   override suspend fun updateBasics(id: AccountId, name: String, color: String?, icon: String?, displayOrder: Int): Either<AccountError, Unit> = throw NotImplementedError()
   override suspend fun archive(id: AccountId): Either<AccountError, Unit> = throw NotImplementedError()
@@ -142,14 +163,11 @@ internal class FakeAccountRepository(
 }
 
 internal class FakeTransactionRepository(
-  private val expenseByAccount: Map<AccountId, Money> = emptyMap(),
-  /** Spend inside the current month; defaults to the all-time figure. */
-  private val expenseThisMonth: Map<AccountId, Money>? = null,
   private val byAccount: List<Transaction> = emptyList(),
+  private val byEnvelope: List<Transaction> = emptyList(),
   private val flow: AccountFlow = AccountFlow(Money.ZERO, Money.ZERO),
 ) : TransactionRepository {
-  override fun observeExpenseByAccount(since: Instant): Flow<Map<AccountId, Money>> =
-    flowOf(if (since == Instant.DISTANT_PAST) expenseByAccount else expenseThisMonth ?: expenseByAccount)
+  override fun observeByEnvelope(envelopeId: EnvelopeId, limit: Long): Flow<List<Transaction>> = flowOf(byEnvelope)
   override fun observeByAccount(accountId: AccountId, limit: Long, offset: Long): Flow<List<Transaction>> = flowOf(byAccount)
   override fun observeFlow(accountId: AccountId, startAt: Instant, endAt: Instant): Flow<AccountFlow> = flowOf(flow)
   override fun feed(limit: Long): Flow<List<Transaction>> = throw NotImplementedError()
@@ -161,7 +179,7 @@ internal class FakeTransactionRepository(
   override fun observeCategoryTotals(kind: TransactionKind, startAt: Instant, endAt: Instant): Flow<List<CategoryTotal>> = throw NotImplementedError()
   override suspend fun getById(id: TransactionId): Transaction? = throw NotImplementedError()
   override suspend fun record(draft: TransactionDraft): Either<TransactionError, Transaction> = throw NotImplementedError()
-  override suspend fun updateContent(id: TransactionId, amount: Money, categoryId: CategoryId?, note: String?, recordedAt: Instant): Either<TransactionError, Unit> = throw NotImplementedError()
+  override suspend fun updateContent(id: TransactionId, amount: Money, categoryId: CategoryId?, envelopeId: EnvelopeId?, note: String?, recordedAt: Instant): Either<TransactionError, Unit> = throw NotImplementedError()
   override suspend fun delete(id: TransactionId): Either<TransactionError, Unit> = throw NotImplementedError()
 }
 
@@ -189,8 +207,31 @@ internal class FakeCategoryRepository(
   override suspend fun getById(id: CategoryId): Category? = throw NotImplementedError()
   override suspend fun createCustom(name: String, scope: CategoryScope, icon: String?, color: String?, displayOrder: Int): Either<CategoryError, Category> = throw NotImplementedError()
   override suspend fun updateCustom(id: CategoryId, name: String, icon: String?, color: String?, displayOrder: Int): Either<CategoryError, Unit> = throw NotImplementedError()
+  override suspend fun setDefaultEnvelope(id: CategoryId, envelope: EnvelopeId?): Either<CategoryError, Unit> = throw NotImplementedError()
   override suspend fun archive(id: CategoryId): Either<CategoryError, Unit> = throw NotImplementedError()
   override suspend fun unarchive(id: CategoryId): Either<CategoryError, Unit> = throw NotImplementedError()
+}
+
+/**
+ * In-memory [EnvelopeRepository] for the read screens: balances and spend are
+ * supplied directly. [spentThisMonth] defaults to the all-time figure.
+ */
+internal class FakeEnvelopeRepository(
+  private val balances: List<EnvelopeBalance> = emptyList(),
+  private val spent: Map<EnvelopeId, Money> = emptyMap(),
+  private val spentThisMonth: Map<EnvelopeId, Money>? = null,
+  private val assignments: List<Assignment> = emptyList(),
+) : EnvelopeRepository {
+  override fun observeActive(): Flow<List<Envelope>> = flowOf(balances.map { it.envelope })
+  override fun observeBalances(): Flow<List<EnvelopeBalance>> = flowOf(balances)
+  override fun observeSpentSince(since: Instant): Flow<Map<EnvelopeId, Money>> =
+    flowOf(if (since == Instant.DISTANT_PAST) spent else spentThisMonth ?: spent)
+  override fun observeAssignments(id: EnvelopeId, limit: Long): Flow<List<Assignment>> = flowOf(assignments)
+  override suspend fun getById(id: EnvelopeId): Envelope? = balances.firstOrNull { it.envelope.id == id }?.envelope
+  override suspend fun activeNameExists(name: String): Boolean = balances.any { it.envelope.name == name }
+  override suspend fun create(name: String, currency: String, monthlyTarget: Money?, color: String?, icon: String?, displayOrder: Int): Either<EnvelopeError, Envelope> = throw NotImplementedError()
+  override suspend fun assign(from: EnvelopeId?, to: EnvelopeId?, amount: Money, recordedAt: Instant, note: String?): Either<EnvelopeError, Assignment> = throw NotImplementedError()
+  override suspend fun archive(id: EnvelopeId): Either<EnvelopeError, Unit> = throw NotImplementedError()
 }
 
 internal class FakeRecurringRepository(

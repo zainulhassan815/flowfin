@@ -1,5 +1,6 @@
 import com.flowfin.core.model.CategoryId;
 import com.flowfin.core.model.CategoryScope;
+import com.flowfin.core.model.EnvelopeId;
 import kotlinx.datetime.Instant;
 
 -- Tags for income and expense rows. Defaults are seeded at first launch
@@ -13,12 +14,16 @@ CREATE TABLE categories (
   icon          TEXT,
   color         TEXT,
   display_order INTEGER                  NOT NULL DEFAULT 0,
+  -- The envelope an expense in this category draws on unless the row says
+  -- otherwise. Only a default: each row stamps its own envelope_id.
+  default_envelope_id BLOB AS EnvelopeId REFERENCES envelopes(id) ON DELETE SET NULL,
   created_at    INTEGER AS Instant       NOT NULL,
   updated_at    INTEGER AS Instant       NOT NULL,
   archived_at   INTEGER AS Instant,
   CHECK (scope IN ('EXPENSE', 'INCOME')),
   CHECK (is_default IN (0, 1)),
-  CHECK (is_default = 0 OR archived_at IS NULL)
+  CHECK (is_default = 0 OR archived_at IS NULL),
+  CHECK (scope = 'EXPENSE' OR default_envelope_id IS NULL)
 );
 
 
@@ -78,3 +83,18 @@ UPDATE categories
 SET archived_at = NULL,
     updated_at  = :updatedAt
 WHERE id = :id AND is_default = 0;
+
+-- Point a category at the envelope its spending draws on (NULL: unbudgeted).
+-- Allowed on defaults too: which budget pays for groceries is the user's call.
+setDefaultEnvelope:
+UPDATE categories
+SET default_envelope_id = :envelopeId,
+    updated_at          = :updatedAt
+WHERE id = :id AND scope = 'EXPENSE';
+
+-- Release every category pointing at an envelope — used when it's archived.
+clearDefaultEnvelope:
+UPDATE categories
+SET default_envelope_id = NULL,
+    updated_at          = :updatedAt
+WHERE default_envelope_id = :envelopeId;

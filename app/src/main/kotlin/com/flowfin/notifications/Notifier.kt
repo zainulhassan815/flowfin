@@ -10,7 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.navigation3.runtime.NavKey
 import com.flowfin.MainActivity
-import com.flowfin.core.navigation.AccountDetailRoute
+import com.flowfin.core.navigation.BudgetDetailRoute
 import com.flowfin.core.navigation.AccountsRoute
 import com.flowfin.core.navigation.AddTransactionRoute
 import com.flowfin.core.navigation.HomeRoute
@@ -37,7 +37,7 @@ enum class NotificationKind(
 }
 
 /** Where tapping a notification lands. Every notification goes somewhere specific. */
-enum class NotificationTarget { ADD_TRANSACTION, RECURRING, ACCOUNT }
+enum class NotificationTarget { ADD_TRANSACTION, RECURRING, BUDGET }
 
 /**
  * Posts FlowFin's notifications. Thin over [NotificationManagerCompat] — it owns
@@ -123,8 +123,8 @@ fun Intent.notificationBackStack(): List<NavKey>? {
   return when (runCatching { NotificationTarget.valueOf(target) }.getOrNull()) {
     NotificationTarget.ADD_TRANSACTION -> listOf(HomeRoute, AddTransactionRoute)
     NotificationTarget.RECURRING -> listOf(RecurringRoute)
-    NotificationTarget.ACCOUNT ->
-      if (id == null) listOf(AccountsRoute) else listOf(AccountsRoute, AccountDetailRoute(id))
+    NotificationTarget.BUDGET ->
+      if (id == null) listOf(AccountsRoute) else listOf(AccountsRoute, BudgetDetailRoute(id))
     null -> null
   }
 }

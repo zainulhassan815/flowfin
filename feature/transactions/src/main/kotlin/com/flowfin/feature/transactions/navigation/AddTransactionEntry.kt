@@ -45,6 +45,7 @@ fun EntryProviderScope<NavKey>.addTransactionEntry(navigator: Navigator) {
       onPickFromAccount = viewModel::onPickFromAccount,
       onPickToAccount = viewModel::onPickToAccount,
       onPickCategory = viewModel::onPickCategory,
+      onPickBudget = viewModel::onPickBudget,
       onPickDate = viewModel::onPickDate,
       onNoteChange = viewModel::onNoteChange,
       onSave = viewModel::save,

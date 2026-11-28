@@ -21,7 +21,6 @@ import com.flowfin.core.ui.colorKey
 import com.flowfin.core.ui.dateLabel
 import com.flowfin.core.ui.iconKey
 import com.flowfin.core.ui.monthShortLabel
-import com.flowfin.core.ui.parentName
 import com.flowfin.core.ui.toRowUi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,12 +83,12 @@ class AccountDetailViewModel(
 
     return AccountDetailUiState.Content(
       name = account.name,
-      typeLabel = UiText.Res(if (account.isBudget) R.string.account_detail_type_budget else R.string.account_detail_type_real),
-      typeTag = UiText.Res(if (account.isBudget) R.string.account_detail_tag_budget else R.string.account_detail_tag_real),
-      meta = account.parentName(accountsById),
+      typeLabel = UiText.Res(R.string.account_detail_type_real),
+      typeTag = UiText.Res(R.string.account_detail_tag_real),
+      meta = "",
       iconKey = account.iconKey(),
       colorKey = account.colorKey(),
-      isBudget = account.isBudget,
+      isBudget = false,
       currency = money.symbol,
       balanceWhole = money.whole(self.balance),
       balanceDecimal = money.fraction(self.balance),

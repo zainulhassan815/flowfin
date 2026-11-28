@@ -2,7 +2,6 @@ package com.flowfin.core.data
 
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
-import app.cash.sqldelight.coroutines.mapToOne
 import arrow.core.Either
 import arrow.core.raise.either
 import arrow.core.raise.ensure
@@ -12,13 +11,14 @@ import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.AccountSubtype
 import com.flowfin.core.model.Money
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 
 internal class AccountRepositoryImpl(
   private val queries: AccountsQueries,
@@ -32,15 +32,6 @@ internal class AccountRepositoryImpl(
 
   override fun observeBalances(): Flow<List<AccountBalance>> =
     queries.balanceForAll().asFlow().mapToList(dispatcher).map { rows -> rows.map { it.toAccountBalance() } }
-
-  override fun observeAccountsByType(type: AccountType): Flow<List<Account>> =
-    queries.selectByType(type).asFlow().mapToList(dispatcher).map { rows -> rows.map { it.toModel() } }
-
-  override fun observeBudgets(parent: AccountId): Flow<List<Account>> =
-    queries.selectBudgetsForParent(parent).asFlow().mapToList(dispatcher).map { rows -> rows.map { it.toModel() } }
-
-  override fun observeTotalBalance(): Flow<Money> =
-    queries.totalBalance().asFlow().mapToOne(dispatcher).map { Money(it) }
 
   override suspend fun getById(id: AccountId): Account? = withContext(dispatcher) {
     queries.selectById(id).executeAsOneOrNull()?.toModel()
@@ -56,10 +47,11 @@ internal class AccountRepositoryImpl(
 
   override suspend fun create(
     name: String,
-    type: AccountType,
+    subtype: AccountSubtype,
+    inBudget: Boolean,
     currency: String,
-    parentAccountId: AccountId?,
     openingBalance: Money,
+    openingBalanceAt: Instant,
     color: String?,
     icon: String?,
     displayOrder: Int,
@@ -72,10 +64,11 @@ internal class AccountRepositoryImpl(
         queries.insert(
           id = id,
           name = name,
-          type = type,
+          subtype = subtype,
+          in_budget = if (inBudget) 1L else 0L,
           currency = currency,
-          parent_account_id = parentAccountId,
           opening_balance_minor = openingBalance.minorUnits,
+          opening_balance_at = openingBalanceAt,
           color = color,
           icon = icon,
           display_order = displayOrder.toLong(),
@@ -86,10 +79,11 @@ internal class AccountRepositoryImpl(
       Account(
         id = id,
         name = name,
-        type = type,
+        subtype = subtype,
+        inBudget = inBudget,
         currency = currency,
-        parentAccountId = parentAccountId,
         openingBalance = openingBalance,
+        openingBalanceAt = openingBalanceAt,
         color = color,
         icon = icon,
         displayOrder = displayOrder,

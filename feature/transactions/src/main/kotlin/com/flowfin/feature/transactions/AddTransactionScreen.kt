@@ -42,6 +42,7 @@ import com.flowfin.core.designsystem.component.FlowFinScopeTabs
 import com.flowfin.core.designsystem.theme.FlowFinTheme
 import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.CategoryId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.categoryColor
 import com.flowfin.core.ui.categoryIcon
@@ -64,6 +65,7 @@ fun AddTransactionScreen(
   onPickFromAccount: (AccountId) -> Unit = {},
   onPickToAccount: (AccountId) -> Unit = {},
   onPickCategory: (CategoryId) -> Unit = {},
+  onPickBudget: (EnvelopeId?) -> Unit = {},
   onPickDate: (LocalDate) -> Unit = {},
   onNoteChange: (String) -> Unit = {},
   onSave: () -> Unit = {},
@@ -146,6 +148,8 @@ fun AddTransactionScreen(
           EntryType.Expense -> {
             AccountRow(stringResource(R.string.add_tx_field_from), state.selectedFrom()) { openSheet(AddSheet.FromAccount) }
             CategoryRow(state.selectedCategory(), state.type) { openSheet(AddSheet.Category) }
+            // No budgets yet, nothing to choose: the row would only ever say "none".
+            if (state.budgetOptions.isNotEmpty()) BudgetRow(state.selectedBudget()) { openSheet(AddSheet.Budget) }
           }
           EntryType.Income -> {
             AccountRow(stringResource(R.string.add_tx_field_to), state.selectedTo()) { openSheet(AddSheet.ToAccount) }
@@ -169,9 +173,10 @@ fun AddTransactionScreen(
   }
 
   when (state.openSheet) {
-    AddSheet.FromAccount -> AccountSheet(stringResource(R.string.add_tx_sheet_from_account), state.accountOptions.filter { state.type != EntryType.Transfer || !it.isBudget }, state.fromAccount.value, onDismissSheet, onPickFromAccount)
-    AddSheet.ToAccount -> AccountSheet(stringResource(R.string.add_tx_sheet_to_account), state.accountOptions.filter { !it.isBudget }, state.toAccount.value, onDismissSheet, onPickToAccount)
+    AddSheet.FromAccount -> AccountSheet(stringResource(R.string.add_tx_sheet_from_account), state.accountOptions, state.fromAccount.value, onDismissSheet, onPickFromAccount)
+    AddSheet.ToAccount -> AccountSheet(stringResource(R.string.add_tx_sheet_to_account), state.accountOptions, state.toAccount.value, onDismissSheet, onPickToAccount)
     AddSheet.Category -> CategorySheet(state, onDismissSheet, onPickCategory)
+    AddSheet.Budget -> BudgetSheet(state, onDismissSheet, onPickBudget)
     AddSheet.Date -> DateSheet(state.date, onDismissSheet, onPickDate)
     AddSheet.Note -> NoteSheet(state.note, onDismissSheet, onNoteChange)
     null -> Unit
@@ -201,6 +206,42 @@ private fun CategoryRow(selected: CategoryOption?, type: EntryType, onClick: () 
     leadingIcon = selected?.let { { FlowFinTileIcon(icon = categoryIcon(it.iconKey), tint = categoryColor(it.colorKey), size = 28.dp) } },
     onClick = onClick,
   )
+}
+
+@Composable
+private fun BudgetRow(selected: BudgetOption?, onClick: () -> Unit) {
+  FlowFinFormRow(
+    label = stringResource(R.string.add_tx_field_budget),
+    value = selected?.name,
+    placeholder = stringResource(R.string.add_tx_hint_budget),
+    auxText = selected?.balance,
+    leadingIcon = selected?.let { { FlowFinTileIcon(icon = categoryIcon(it.iconKey), tint = categoryColor(it.colorKey), size = 28.dp, dashed = true) } },
+    onClick = onClick,
+  )
+}
+
+/** Every budget, plus "No budget" for spending that comes straight out of Unassigned. */
+@Composable
+private fun BudgetSheet(state: AddTransactionUiState, onDismiss: () -> Unit, onPick: (EnvelopeId?) -> Unit) {
+  FlowFinModalBottomSheet(onDismissRequest = onDismiss) {
+    FlowFinSheetHeader(title = stringResource(R.string.add_tx_field_budget), onClose = onDismiss)
+    state.budgetOptions.forEach { option ->
+      FlowFinPickerRow(
+        icon = categoryIcon(option.iconKey),
+        name = option.name,
+        selected = option.id == state.budget,
+        onClick = { onPick(option.id) },
+        amount = option.balance,
+        tint = categoryColor(option.colorKey),
+      )
+    }
+    FlowFinPickerRow(
+      icon = categoryIcon("other"),
+      name = stringResource(R.string.add_tx_budget_none),
+      selected = state.budget == null,
+      onClick = { onPick(null) },
+    )
+  }
 }
 
 @Composable

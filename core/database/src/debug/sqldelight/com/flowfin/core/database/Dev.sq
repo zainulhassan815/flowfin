@@ -14,9 +14,11 @@ DELETE FROM recurring_schedules;
 deleteAllDebts:
 DELETE FROM debts;
 
--- Budgets reference a real parent, so clear them before the real accounts.
-deleteBudgets:
-DELETE FROM accounts WHERE type = 'BUDGET';
+deleteAllAssignments:
+DELETE FROM assignments;
+
+deleteAllEnvelopes:
+DELETE FROM envelopes;
 
 deleteAllAccounts:
 DELETE FROM accounts;
@@ -29,7 +31,10 @@ DELETE FROM persons;
 
 -- Backdate creation so "established" seed scenarios clear Home's settling window.
 backdateAccountsCreatedAt:
-UPDATE accounts SET created_at = :createdAt, updated_at = :createdAt;
+UPDATE accounts SET created_at = :createdAt, updated_at = :createdAt, opening_balance_at = :createdAt;
+
+backdateEnvelopesCreatedAt:
+UPDATE envelopes SET created_at = :createdAt, updated_at = :createdAt, started_at = :createdAt;
 
 -- Custom categories show a "Created …" line, so a scenario that backdates its
 -- history has to move them too — otherwise a category reads as created after the
@@ -42,4 +47,19 @@ UPDATE categories SET created_at = :createdAt, updated_at = :createdAt;
 alignDebtsCreatedAtToOrigin:
 UPDATE debts SET created_at = (
   SELECT t.recorded_at FROM transactions t WHERE t.id = debts.origin_transaction_id
+);
+
+-- Seeds create accounts and budgets "now" and then write months of history behind
+-- them. Pull each opening / start back to the earliest seeded row so all of that
+-- history counts, as it would for a user who'd really been tracking that long.
+anchorOpeningsToHistory:
+UPDATE accounts
+SET opening_balance_at = MIN(opening_balance_at, COALESCE((SELECT MIN(recorded_at) FROM transactions), opening_balance_at));
+
+anchorEnvelopeStartsToHistory:
+UPDATE envelopes
+SET started_at = MIN(
+  started_at,
+  COALESCE((SELECT MIN(recorded_at) FROM transactions), started_at),
+  COALESCE((SELECT MIN(recorded_at) FROM assignments), started_at)
 );

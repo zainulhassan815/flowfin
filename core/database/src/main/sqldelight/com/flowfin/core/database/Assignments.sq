@@ -1,0 +1,73 @@
+import com.flowfin.core.model.AssignmentId;
+import com.flowfin.core.model.EnvelopeId;
+import com.flowfin.core.model.RecurringScheduleId;
+import kotlinx.datetime.Instant;
+
+-- Giving money a job. An assignment moves an amount between envelopes, where a
+-- NULL side is Unassigned: fund (NULL → Food), move (Fun → Food), release
+-- (Food → NULL). No real balance changes, which is why this isn't a ledger row.
+
+CREATE TABLE assignments (
+  id               BLOB    AS AssignmentId        NOT NULL PRIMARY KEY,
+  from_envelope_id BLOB    AS EnvelopeId                   REFERENCES envelopes(id) ON DELETE RESTRICT,
+  to_envelope_id   BLOB    AS EnvelopeId                   REFERENCES envelopes(id) ON DELETE RESTRICT,
+  amount_minor     INTEGER                         NOT NULL,
+  recorded_at      INTEGER AS Instant              NOT NULL,
+  recurring_id     BLOB    AS RecurringScheduleId          REFERENCES recurring_schedules(id) ON DELETE SET NULL,
+  note             TEXT,
+  created_at       INTEGER AS Instant              NOT NULL,
+  updated_at       INTEGER AS Instant              NOT NULL,
+  CHECK (amount_minor > 0),
+  CHECK (from_envelope_id IS NOT NULL OR to_envelope_id IS NOT NULL),
+  CHECK (from_envelope_id IS NULL OR to_envelope_id IS NULL OR from_envelope_id != to_envelope_id)
+);
+
+CREATE INDEX assignments_to   ON assignments(to_envelope_id, recorded_at DESC)   WHERE to_envelope_id   IS NOT NULL;
+CREATE INDEX assignments_from ON assignments(from_envelope_id, recorded_at DESC) WHERE from_envelope_id IS NOT NULL;
+CREATE INDEX assignments_recurring ON assignments(recurring_id) WHERE recurring_id IS NOT NULL;
+
+-- Moving money between two envelopes only makes sense within one currency.
+CREATE TRIGGER assignments_currency_match_ins
+BEFORE INSERT ON assignments
+WHEN new.from_envelope_id IS NOT NULL AND new.to_envelope_id IS NOT NULL
+BEGIN
+  SELECT CASE
+    WHEN (SELECT currency FROM envelopes WHERE id = new.from_envelope_id)
+       != (SELECT currency FROM envelopes WHERE id = new.to_envelope_id)
+    THEN RAISE(ABORT, 'assignment currency mismatch')
+  END;
+END;
+
+insert:
+INSERT INTO assignments (
+  id, from_envelope_id, to_envelope_id, amount_minor, recorded_at,
+  recurring_id, note, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectById:
+SELECT *
+FROM assignments
+WHERE id = ?;
+
+-- Every assignment touching one envelope, newest first — its funding history.
+byEnvelope:
+SELECT *
+FROM assignments
+WHERE from_envelope_id = :envelopeId OR to_envelope_id = :envelopeId
+ORDER BY recorded_at DESC, created_at DESC
+LIMIT :limit;
+
+-- Assigned into each envelope since :since, net of moves out — "funded this month".
+fundedSince:
+SELECT envelope_id, COALESCE(SUM(amount_minor), 0) AS funded_minor
+FROM (
+  SELECT to_envelope_id AS envelope_id, amount_minor FROM assignments
+  WHERE to_envelope_id IS NOT NULL AND recorded_at >= :since
+  UNION ALL
+  SELECT from_envelope_id AS envelope_id, -amount_minor FROM assignments
+  WHERE from_envelope_id IS NOT NULL AND recorded_at >= :since
+)
+GROUP BY envelope_id;
+
+delete:
+DELETE FROM assignments WHERE id = ?;

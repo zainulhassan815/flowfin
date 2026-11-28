@@ -24,3 +24,22 @@ import kotlin.uuid.Uuid
 @JvmInline value class TransactionId(val value: Uuid)
 
 @JvmInline value class RecurringScheduleId(val value: Uuid)
+
+@JvmInline value class EnvelopeId(val value: Uuid)
+
+@JvmInline value class AssignmentId(val value: Uuid)
+
+/** Ties ledger rows written as one operation. A row on its own is its own group. */
+@JvmInline value class GroupId(val value: Uuid)
+
+/**
+ * What filed a row the user didn't confirm by hand: [MATCH] for a capture matched to
+ * something expected (a bill, a debt, an entry already typed), or a capture rule by
+ * id. Stored as its string form.
+ */
+@JvmInline value class FiledBy(val value: String) {
+  companion object {
+    val MATCH = FiledBy("MATCH")
+    fun rule(id: Uuid): FiledBy = FiledBy("RULE:$id")
+  }
+}

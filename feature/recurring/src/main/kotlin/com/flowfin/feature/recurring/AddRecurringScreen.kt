@@ -482,8 +482,7 @@ private fun AccountSheet(
   onPick: (AccountId) -> Unit,
 ) {
   val income = state.type == RecurringEntryType.Income
-  // Income must land in a real account; an expense can draw from a budget too.
-  val options = state.accountOptions.filter { !income || !it.isBudget }
+  val options = state.accountOptions
   FlowFinModalBottomSheet(onDismissRequest = onDismiss) {
     FlowFinSheetHeader(
       title = stringResource(if (income) R.string.add_tx_sheet_to_account else R.string.add_tx_sheet_from_account),

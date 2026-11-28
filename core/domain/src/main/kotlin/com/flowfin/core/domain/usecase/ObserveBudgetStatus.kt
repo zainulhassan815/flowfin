@@ -1,14 +1,14 @@
 package com.flowfin.core.domain.usecase
 
-import com.flowfin.core.domain.repository.AccountRepository
+import com.flowfin.core.domain.repository.EnvelopeRepository
 import com.flowfin.core.domain.repository.RecurringRepository
-import com.flowfin.core.domain.repository.TransactionRepository
-import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.BudgetPeriod
 import com.flowfin.core.model.BudgetStatus
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Recurrence
 import com.flowfin.core.model.RecurringKind
+import com.flowfin.core.model.RecurringSchedule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
@@ -25,11 +25,12 @@ import kotlinx.datetime.toLocalDateTime
  * draws a card from each; the daily notification pass decides whether one has
  * crossed a threshold. Same numbers, one definition.
  *
- * Computed on read, like every other balance in the app — nothing here is stored.
+ * A budget with a monthly figure — a monthly funding schedule, or failing that a
+ * monthly target — is read against this month. One without keeps the lifetime
+ * picture. Computed on read, like every other balance in the app.
  */
 class ObserveBudgetStatus(
-  private val accounts: AccountRepository,
-  private val transactions: TransactionRepository,
+  private val envelopes: EnvelopeRepository,
   private val recurring: RecurringRepository,
   private val clock: Clock,
   private val zone: TimeZone,
@@ -43,27 +44,27 @@ class ObserveBudgetStatus(
 
     emitAll(
       combine(
-        accounts.observeBalances(),
-        transactions.observeExpenseByAccount(Instant.DISTANT_PAST),
-        transactions.observeExpenseByAccount(monthStart),
+        envelopes.observeBalances(),
+        envelopes.observeSpentSince(Instant.DISTANT_PAST),
+        envelopes.observeSpentSince(monthStart),
         recurring.observeActive(),
       ) { balances, allTime, thisMonth, schedules ->
-        val monthlyFunding = schedules.monthlyFundingByBudget()
-        balances.filter { it.account.isBudget }.map { balance ->
-          val id = balance.account.id
-          val declared = monthlyFunding[id]
-          if (declared != null) {
+        val monthlyFunding = schedules.monthlyFundingByEnvelope()
+        balances.map { balance ->
+          val envelope = balance.envelope
+          val monthly = monthlyFunding[envelope.id] ?: envelope.monthlyTarget
+          if (monthly != null) {
             BudgetStatus(
-              account = balance.account,
+              envelope = envelope,
               remaining = balance.balance,
-              spent = thisMonth[id] ?: Money.ZERO,
-              funded = declared,
+              spent = thisMonth[envelope.id] ?: Money.ZERO,
+              funded = monthly,
               period = BudgetPeriod.MONTH,
             )
           } else {
-            val spent = allTime[id] ?: Money.ZERO
+            val spent = allTime[envelope.id] ?: Money.ZERO
             BudgetStatus(
-              account = balance.account,
+              envelope = envelope,
               remaining = balance.balance,
               spent = spent,
               funded = balance.balance + spent,
@@ -77,16 +78,12 @@ class ObserveBudgetStatus(
 }
 
 /**
- * What each budget is scheduled to receive in a month, summed over its funding
- * schedules.
- *
- * Only monthly ones count. A weekly or yearly allocation would need converting,
- * and a converted figure presented as "this month" is a different number wearing
- * the same label — such a budget keeps the lifetime picture instead. Nothing in
- * the app creates one today; Add Budget only offers a monthly refill.
+ * What each envelope is scheduled to receive in a month, summed over its funding
+ * schedules. Only monthly ones count: a converted weekly figure presented as "this
+ * month" would be a different number wearing the same label.
  */
-private fun List<com.flowfin.core.model.RecurringSchedule>.monthlyFundingByBudget(): Map<AccountId, Money> =
-  filter { it.kind == RecurringKind.ALLOCATION && it.recurrence is Recurrence.Monthly }
-    .mapNotNull { schedule -> schedule.toAccountId?.let { it to schedule.amount } }
+private fun List<RecurringSchedule>.monthlyFundingByEnvelope(): Map<EnvelopeId, Money> =
+  filter { it.kind == RecurringKind.ASSIGN && it.recurrence is Recurrence.Monthly }
+    .mapNotNull { schedule -> schedule.envelopeId?.let { it to schedule.amount } }
     .groupingBy { it.first }
     .fold(Money.ZERO) { sum, (_, amount) -> sum + amount }

@@ -29,10 +29,10 @@ internal fun Notifier.postPaymentAlerts(
   today: LocalDate,
 ) {
   pending
-    // A budget's funding schedule is a RecurringSchedule too, since FLO-34. It
-    // moves money between two accounts the user owns, so calling it "due" would
-    // be telling them they owe themselves rent.
-    .filter { it.kind != RecurringKind.ALLOCATION }
+    // A budget's funding schedule is a RecurringSchedule too, since FLO-34. It gives
+    // money the user already holds a job, so calling it "due" would be telling them
+    // they owe themselves rent.
+    .filter { it.kind != RecurringKind.ASSIGN }
     .forEach { schedule ->
       val due = schedule.nextDueAt.toLocalDateTime(zone).date
       if (!log.isNew("payment:${schedule.id.value}", due.toString())) return@forEach

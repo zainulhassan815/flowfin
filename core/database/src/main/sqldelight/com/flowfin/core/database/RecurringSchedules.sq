@@ -1,20 +1,29 @@
 import com.flowfin.core.model.AccountId;
 import com.flowfin.core.model.Cadence;
 import com.flowfin.core.model.CategoryId;
+import com.flowfin.core.model.EnvelopeId;
+import com.flowfin.core.model.RecurringKind;
 import com.flowfin.core.model.RecurringScheduleId;
 import com.flowfin.core.model.RecurringStatus;
 import kotlinx.datetime.Instant;
 
--- Templates. Firings are rows in `transactions` with `recurring_id` set.
+-- Templates. An INCOME or EXPENSE schedule fires rows in `transactions`; an
+-- ASSIGN schedule (a budget's monthly funding) fires rows in `assignments`.
+-- Either way the firing carries `recurring_id`.
 -- "Pending" is computed (status = ACTIVE AND next_due_at <= now), not stored.
+-- `amount_is_estimate` marks a bill whose amount varies (electricity), so a
+-- captured payment matches it within a tolerance rather than exactly.
 
 CREATE TABLE recurring_schedules (
   id              BLOB    AS RecurringScheduleId NOT NULL PRIMARY KEY,
   name            TEXT                            NOT NULL,
+  kind            TEXT    AS RecurringKind       NOT NULL,
   amount_minor    INTEGER                         NOT NULL,
+  amount_is_estimate INTEGER                      NOT NULL DEFAULT 0,
   from_account_id BLOB    AS AccountId                     REFERENCES accounts(id)   ON DELETE RESTRICT,
   to_account_id   BLOB    AS AccountId                     REFERENCES accounts(id)   ON DELETE RESTRICT,
   category_id     BLOB    AS CategoryId                    REFERENCES categories(id) ON DELETE RESTRICT,
+  envelope_id     BLOB    AS EnvelopeId                    REFERENCES envelopes(id)  ON DELETE RESTRICT,
   cadence         TEXT    AS Cadence             NOT NULL,
   day_of_week     INTEGER,
   day_of_month    INTEGER,
@@ -25,6 +34,15 @@ CREATE TABLE recurring_schedules (
   created_at      INTEGER AS Instant             NOT NULL,
   updated_at      INTEGER AS Instant             NOT NULL,
   CHECK (amount_minor > 0),
+  CHECK (amount_is_estimate IN (0, 1)),
+  CHECK (kind IN ('INCOME', 'EXPENSE', 'ASSIGN')),
+  CHECK (
+    (kind = 'INCOME'  AND from_account_id IS NULL     AND to_account_id IS NOT NULL AND category_id IS NOT NULL AND envelope_id IS NULL)
+    OR
+    (kind = 'EXPENSE' AND from_account_id IS NOT NULL AND to_account_id IS NULL     AND category_id IS NOT NULL)
+    OR
+    (kind = 'ASSIGN'  AND from_account_id IS NULL     AND to_account_id IS NULL     AND category_id IS NULL     AND envelope_id IS NOT NULL)
+  ),
   CHECK (cadence IN ('WEEKLY', 'MONTHLY', 'YEARLY')),
   CHECK (status IN ('ACTIVE', 'PAUSED')),
   CHECK (day_of_week  IS NULL OR day_of_week  BETWEEN 1 AND 7),
@@ -72,10 +90,11 @@ WHERE status = 'ACTIVE' AND next_due_at <= :now;
 
 insert:
 INSERT INTO recurring_schedules (
-  id, name, amount_minor, from_account_id, to_account_id, category_id,
+  id, name, kind, amount_minor, amount_is_estimate,
+  from_account_id, to_account_id, category_id, envelope_id,
   cadence, day_of_week, day_of_month, month_of_year,
   next_due_at, status, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateTemplate:
 UPDATE recurring_schedules
@@ -84,6 +103,7 @@ SET name            = :name,
     from_account_id = :fromAccountId,
     to_account_id   = :toAccountId,
     category_id     = :categoryId,
+    envelope_id     = :envelopeId,
     cadence         = :cadence,
     day_of_week     = :dayOfWeek,
     day_of_month    = :dayOfMonth,

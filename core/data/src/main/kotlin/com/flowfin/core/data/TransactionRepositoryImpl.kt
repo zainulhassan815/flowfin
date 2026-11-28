@@ -9,11 +9,13 @@ import com.flowfin.core.domain.error.TransactionError
 import com.flowfin.core.domain.repository.TransactionRepository
 import com.flowfin.core.model.AccountFlow
 import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.AdjustmentDirection
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryTotal
 import com.flowfin.core.model.CategoryUsage
 import com.flowfin.core.model.DatedAmount
 import com.flowfin.core.model.DebtId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Transaction
 import com.flowfin.core.model.TransactionDraft
@@ -83,50 +85,27 @@ internal class TransactionRepositoryImpl(
       AccountFlow(inflow = Money(it.in_minor), outflow = Money(it.out_minor))
     }
 
-  override fun observeExpenseByAccount(since: Instant): Flow<Map<AccountId, Money>> =
-    queries.expenseByAccount(since).asFlow().mapToList(dispatcher).map { rows ->
-      rows.associate { it.account_id to Money(it.spent_minor) }
-    }
+  override fun observeByEnvelope(envelopeId: EnvelopeId, limit: Long): Flow<List<Transaction>> =
+    queries.byEnvelope(envelopeId, limit).asFlow().mapToList(dispatcher).map { rows -> rows.map { it.toModel() } }
 
   override suspend fun getById(id: TransactionId): Transaction? = withContext(dispatcher) {
     queries.selectById(id).executeAsOneOrNull()?.toModel()
   }
 
   override suspend fun record(draft: TransactionDraft): Either<TransactionError, Transaction> = withContext(dispatcher) {
-    val now = clock.now()
-    val id = TransactionId(ids.next())
-    val from = draft.fromAccountId()
-    val to = draft.toAccountId()
-    val category = draft.categoryId()
-    val note = draft.note()
     Either.catch {
-      queries.insert(
-        id = id,
+      queries.insertRow(
+        id = TransactionId(ids.next()),
         kind = draft.kind,
-        from_account_id = from,
-        to_account_id = to,
-        amount_minor = draft.amount.minorUnits,
-        category_id = category,
-        note = note,
-        recorded_at = draft.recordedAt,
-        recurring_id = null,
-        debt_id = null,
-        created_at = now,
-        updated_at = now,
-      ).value
-      Transaction(
-        id = id,
-        kind = draft.kind,
-        fromAccountId = from,
-        toAccountId = to,
         amount = draft.amount,
-        categoryId = category,
-        note = note,
         recordedAt = draft.recordedAt,
-        recurringId = null,
-        debtId = null,
-        createdAt = now,
-        updatedAt = now,
+        now = clock.now(),
+        from = draft.fromAccountId(),
+        to = draft.toAccountId(),
+        category = draft.categoryId(),
+        envelope = draft.envelopeId(),
+        payee = draft.payee(),
+        note = draft.note(),
       )
     }.mapLeft { TransactionError.Unexpected(it) }
   }
@@ -135,11 +114,12 @@ internal class TransactionRepositoryImpl(
     id: TransactionId,
     amount: Money,
     categoryId: CategoryId?,
+    envelopeId: EnvelopeId?,
     note: String?,
     recordedAt: Instant,
   ): Either<TransactionError, Unit> = withContext(dispatcher) {
     Either.catch {
-      queries.updateContent(amount.minorUnits, categoryId, note, recordedAt, clock.now(), id).value
+      queries.updateContent(amount.minorUnits, categoryId, envelopeId, note, recordedAt, clock.now(), id).value
       Unit
     }.mapLeft { TransactionError.Unexpected(it) }
   }
@@ -153,33 +133,45 @@ internal class TransactionRepositoryImpl(
 }
 
 private fun TransactionDraft.fromAccountId(): AccountId? = when (this) {
-  is TransactionDraft.Income -> null
   is TransactionDraft.Expense -> from
   is TransactionDraft.Transfer -> from
-  is TransactionDraft.Allocation -> from
-  is TransactionDraft.Reallocation -> from
+  is TransactionDraft.Adjustment -> account.takeIf { direction == AdjustmentDirection.Down }
+  is TransactionDraft.Income, is TransactionDraft.Refund -> null
 }
 
 private fun TransactionDraft.toAccountId(): AccountId? = when (this) {
   is TransactionDraft.Income -> to
-  is TransactionDraft.Expense -> null
+  is TransactionDraft.Refund -> to
   is TransactionDraft.Transfer -> to
-  is TransactionDraft.Allocation -> to
-  is TransactionDraft.Reallocation -> to
+  is TransactionDraft.Adjustment -> account.takeIf { direction == AdjustmentDirection.Up }
+  is TransactionDraft.Expense -> null
 }
 
 private fun TransactionDraft.categoryId(): CategoryId? = when (this) {
   is TransactionDraft.Income -> category
   is TransactionDraft.Expense -> category
-  is TransactionDraft.Transfer -> null
-  is TransactionDraft.Allocation -> null
-  is TransactionDraft.Reallocation -> null
+  is TransactionDraft.Refund -> category
+  is TransactionDraft.Transfer, is TransactionDraft.Adjustment -> null
+}
+
+private fun TransactionDraft.envelopeId(): EnvelopeId? = when (this) {
+  is TransactionDraft.Expense -> envelope
+  is TransactionDraft.Refund -> envelope
+  is TransactionDraft.Transfer -> envelope
+  is TransactionDraft.Income, is TransactionDraft.Adjustment -> null
+}
+
+private fun TransactionDraft.payee(): String? = when (this) {
+  is TransactionDraft.Income -> payee
+  is TransactionDraft.Expense -> payee
+  is TransactionDraft.Refund -> payee
+  is TransactionDraft.Transfer, is TransactionDraft.Adjustment -> null
 }
 
 private fun TransactionDraft.note(): String? = when (this) {
   is TransactionDraft.Income -> note
   is TransactionDraft.Expense -> note
+  is TransactionDraft.Refund -> note
   is TransactionDraft.Transfer -> note
-  is TransactionDraft.Allocation -> null
-  is TransactionDraft.Reallocation -> null
+  is TransactionDraft.Adjustment -> note
 }

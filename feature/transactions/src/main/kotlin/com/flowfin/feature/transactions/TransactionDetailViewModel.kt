@@ -81,11 +81,13 @@ class TransactionDetailViewModel(
     return TransactionDetailUiState.Content(
       kindTitle = UiText.Res(kindTitleRes()),
       amountKind = bucket,
-      // Internal moves (transfer/allocation/reallocation) net to zero — no +/− sign.
-      amountSign = when (bucket) {
-        RowKind.Income -> "+"
-        RowKind.Expense -> "−"
-        RowKind.Transfer -> ""
+      // A transfer nets to zero — no +/− sign. An adjustment moves one account,
+      // so it carries the direction it moved it.
+      amountSign = when {
+        kind == TransactionKind.ADJUSTMENT -> if (toAccountId != null) "+" else "−"
+        bucket == RowKind.Income -> "+"
+        bucket == RowKind.Expense -> "−"
+        else -> ""
       },
       currency = money.symbol,
       amountWhole = money.whole(amount),
@@ -109,9 +111,9 @@ class TransactionDetailViewModel(
   private fun Transaction.kindTitleRes(): Int = when (kind) {
     TransactionKind.INCOME -> R.string.tx_detail_kind_income
     TransactionKind.EXPENSE -> R.string.tx_detail_kind_expense
+    TransactionKind.REFUND -> R.string.tx_detail_kind_refund
     TransactionKind.TRANSFER -> R.string.tx_detail_kind_transfer
-    TransactionKind.ALLOCATION -> R.string.tx_detail_kind_allocation
-    TransactionKind.REALLOCATION -> R.string.tx_detail_kind_reallocation
+    TransactionKind.ADJUSTMENT -> R.string.tx_detail_kind_adjustment
     TransactionKind.DEBT_BORROW, TransactionKind.DEBT_LEND,
     TransactionKind.DEBT_REPAY_OUT, TransactionKind.DEBT_REPAY_IN -> R.string.tx_detail_kind_debt
   }
@@ -119,9 +121,9 @@ class TransactionDetailViewModel(
   private fun Transaction.fromNode(fromAccount: Account?, category: Category?): PathNode? = when (kind) {
     TransactionKind.INCOME -> categoryNode(R.string.tx_detail_role_category, category)
     TransactionKind.EXPENSE -> fromAccount?.let { accountNode(R.string.tx_detail_role_paid_from, it) }
-    TransactionKind.TRANSFER, TransactionKind.ALLOCATION ->
+    TransactionKind.REFUND -> categoryNode(R.string.tx_detail_role_category, category)
+    TransactionKind.TRANSFER, TransactionKind.ADJUSTMENT ->
       fromAccount?.let { accountNode(R.string.tx_detail_role_from, it) }
-    TransactionKind.REALLOCATION -> fromAccount?.let { accountNode(R.string.tx_detail_role_from_envelope, it) }
     TransactionKind.DEBT_LEND, TransactionKind.DEBT_REPAY_OUT ->
       fromAccount?.let { accountNode(R.string.tx_detail_role_paid_from, it) }
     TransactionKind.DEBT_BORROW, TransactionKind.DEBT_REPAY_IN -> debtNode()
@@ -130,9 +132,8 @@ class TransactionDetailViewModel(
   private fun Transaction.toNode(toAccount: Account?, category: Category?): PathNode? = when (kind) {
     TransactionKind.INCOME -> toAccount?.let { accountNode(R.string.tx_detail_role_received_in, it) }
     TransactionKind.EXPENSE -> categoryNode(R.string.tx_detail_role_category, category)
-    TransactionKind.TRANSFER -> toAccount?.let { accountNode(R.string.tx_detail_role_to, it) }
-    TransactionKind.ALLOCATION, TransactionKind.REALLOCATION ->
-      toAccount?.let { accountNode(R.string.tx_detail_role_to_envelope, it) }
+    TransactionKind.REFUND -> toAccount?.let { accountNode(R.string.tx_detail_role_received_in, it) }
+    TransactionKind.TRANSFER, TransactionKind.ADJUSTMENT -> toAccount?.let { accountNode(R.string.tx_detail_role_to, it) }
     TransactionKind.DEBT_BORROW, TransactionKind.DEBT_REPAY_IN ->
       toAccount?.let { accountNode(R.string.tx_detail_role_received_in, it) }
     TransactionKind.DEBT_LEND, TransactionKind.DEBT_REPAY_OUT -> debtNode()

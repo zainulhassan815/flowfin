@@ -68,19 +68,15 @@ internal class DebtRepositoryImpl(
       // debt points back at the tx via deferred FKs, validated at commit. The tx
       // must be inserted first so the debt's currency trigger can read it.
       db.transaction {
-        transactions.insert(
+        transactions.insertRow(
           id = txId,
           kind = if (borrowing) TransactionKind.DEBT_BORROW else TransactionKind.DEBT_LEND,
-          from_account_id = if (borrowing) null else accountId,
-          to_account_id = if (borrowing) accountId else null,
-          amount_minor = amount.minorUnits,
-          category_id = null,
-          note = null,
-          recorded_at = recordedAt,
-          recurring_id = null,
-          debt_id = debtId,
-          created_at = now,
-          updated_at = now,
+          from = if (borrowing) null else accountId,
+          to = if (borrowing) accountId else null,
+          amount = amount,
+          recordedAt = recordedAt,
+          now = now,
+          debtId = debtId,
         )
         debts.insert(
           id = debtId,
@@ -121,20 +117,17 @@ internal class DebtRepositoryImpl(
     val now = clock.now()
     val repayingOut = debt.direction == DebtDirection.I_OWE
     Either.catch {
-      transactions.insert(
+      transactions.insertRow(
         id = TransactionId(ids.next()),
         kind = if (repayingOut) TransactionKind.DEBT_REPAY_OUT else TransactionKind.DEBT_REPAY_IN,
-        from_account_id = if (repayingOut) accountId else null,
-        to_account_id = if (repayingOut) null else accountId,
-        amount_minor = amount.minorUnits,
-        category_id = null,
+        from = if (repayingOut) accountId else null,
+        to = if (repayingOut) null else accountId,
+        amount = amount,
         note = note,
-        recorded_at = recordedAt,
-        recurring_id = null,
-        debt_id = debt.id,
-        created_at = now,
-        updated_at = now,
-      ).value
+        recordedAt = recordedAt,
+        now = now,
+        debtId = debt.id,
+      )
       Unit
     }.mapLeft { DebtError.Unexpected(it) }
   }

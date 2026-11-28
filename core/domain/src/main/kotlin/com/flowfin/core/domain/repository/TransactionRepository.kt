@@ -9,6 +9,7 @@ import com.flowfin.core.model.CategoryTotal
 import com.flowfin.core.model.CategoryUsage
 import com.flowfin.core.model.DatedAmount
 import com.flowfin.core.model.DebtId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Transaction
 import com.flowfin.core.model.TransactionDraft
@@ -60,13 +61,8 @@ interface TransactionRepository {
    */
   fun observeFlow(accountId: AccountId, startAt: Instant, endAt: Instant): Flow<AccountFlow>
 
-  /**
-   * Expense outflow per account since [since], keyed by id. Drives budget-envelope
-   * progress: a budget's `spent`. Pass [Instant.DISTANT_PAST] for the all-time
-   * figure that pairs with `funded = balance + spent`. Accounts with no expenses
-   * in the window are absent from the map.
-   */
-  fun observeExpenseByAccount(since: Instant): Flow<Map<AccountId, Money>>
+  /** Rows spent from or refunded to one envelope, newest first — Budget detail. */
+  fun observeByEnvelope(envelopeId: EnvelopeId, limit: Long): Flow<List<Transaction>>
 
   suspend fun getById(id: TransactionId): Transaction?
 
@@ -76,6 +72,7 @@ interface TransactionRepository {
     id: TransactionId,
     amount: Money,
     categoryId: CategoryId?,
+    envelopeId: EnvelopeId?,
     note: String?,
     recordedAt: Instant,
   ): Either<TransactionError, Unit>

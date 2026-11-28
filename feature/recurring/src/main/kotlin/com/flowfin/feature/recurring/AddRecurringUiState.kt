@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 
 import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.CategoryId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.CategoryScope
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Recurrence
@@ -30,10 +31,16 @@ data class RecurringAccountOption(
   val iconKey: String?,
   val colorKey: String?,
   val balance: String,
-  val isBudget: Boolean,
 )
 
-data class RecurringCategoryOption(val id: CategoryId, val name: String, val iconKey: String?, val colorKey: String?)
+/** [defaultBudget] is the budget a fired expense in this category draws on. */
+data class RecurringCategoryOption(
+  val id: CategoryId,
+  val name: String,
+  val iconKey: String?,
+  val colorKey: String?,
+  val defaultBudget: EnvelopeId?,
+)
 
 /**
  * The Add-Recurring form. The cadence keeps a remembered day per frequency

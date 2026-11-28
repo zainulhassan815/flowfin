@@ -4,21 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.Either
 import com.flowfin.core.designsystem.component.CalculatorKey
-import com.flowfin.core.domain.repository.AccountRepository
-import com.flowfin.core.domain.usecase.CreateBudget
+import com.flowfin.core.domain.repository.CategoryRepository
+import com.flowfin.core.domain.repository.EnvelopeRepository
+import com.flowfin.core.domain.usecase.CreateEnvelope
 import com.flowfin.core.domain.usecase.CreateRecurringSchedule
-import com.flowfin.core.domain.usecase.RecordTransaction
-import com.flowfin.core.model.Account
-import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.CategoryId
+import com.flowfin.core.model.CategoryScope
+import com.flowfin.core.model.Envelope
 import com.flowfin.core.model.Recurrence
 import com.flowfin.core.model.RecurringDraft
-import com.flowfin.core.model.TransactionDraft
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.CalculatorState
 import com.flowfin.core.ui.MoneyFormatter
 import com.flowfin.core.ui.UiText
-import com.flowfin.core.ui.colorKey
-import com.flowfin.core.ui.iconKey
 import com.flowfin.core.ui.monthShortLabel
 import com.flowfin.core.ui.press
 import kotlinx.coroutines.channels.Channel
@@ -35,19 +33,18 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 /**
- * Drives the Add-Budget form — the screen that was missing entirely, leaving
- * [CreateBudget] reachable only from devtools.
+ * Drives the Add-Budget form.
  *
  * Saving does up to three things, in order, because a budget nobody funds is an
- * empty envelope: create it, attach its monthly funding schedule, and optionally
- * fund it once immediately. The budget is the only one of the three that can't be
+ * empty envelope: create it (pointing the chosen categories at it), attach its
+ * monthly funding schedule, and optionally fund it once immediately. The budget is the only one of the three that can't be
  * skipped — if a follow-up fails the budget still exists, and the user is told.
  */
 class AddBudgetViewModel(
-  private val createBudget: CreateBudget,
+  private val createEnvelope: CreateEnvelope,
   private val createRecurringSchedule: CreateRecurringSchedule,
-  private val recordTransaction: RecordTransaction,
-  accounts: AccountRepository,
+  private val envelopes: EnvelopeRepository,
+  categories: CategoryRepository,
   private val money: MoneyFormatter,
   private val clock: Clock,
   private val zone: TimeZone,
@@ -60,18 +57,23 @@ class AddBudgetViewModel(
 
   val uiState: StateFlow<AddBudgetUiState> = combine(
     form,
-    accounts.observeBalances(),
-  ) { current, balances ->
-    val options = balances
-      .filter { it.account.isReal && !it.account.isArchived }
-      .map { BudgetParentOption(it.account.id, it.account.name, it.account.iconKey(), it.account.colorKey(), money.displayWhole(it.balance)) }
+    categories.observeByScope(CategoryScope.EXPENSE),
+    envelopes.observeActive(),
+  ) { current, categoryList, envelopeList ->
+    val envelopeNames = envelopeList.associate { it.id to it.name }
     // Skip the live duplicate check while submitting: the budget we just created
     // lands in the list before navigation finishes, flashing its own name as taken.
-    val nameError = if (current.submitting) null else nameErrorFor(current.name, balances.map { it.account })
+    val nameError = if (current.submitting) null else nameErrorFor(current.name, envelopeList)
     current.copy(
-      parentOptions = options,
-      // One real account is not a choice — preselect it so the form opens ready.
-      parent = current.parent ?: options.singleOrNull()?.id,
+      categoryOptions = categoryList.map { category ->
+        BudgetCategoryOption(
+          id = category.id,
+          name = category.name,
+          iconKey = category.icon,
+          colorKey = category.color,
+          currentBudget = category.defaultEnvelopeId?.let(envelopeNames::get),
+        )
+      },
       nameError = nameError,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), form.value.withNextRefill())
@@ -82,7 +84,10 @@ class AddBudgetViewModel(
 
   fun onSelectColor(key: String) = form.update { it.copy(colorKey = key) }
 
-  fun onSelectParent(id: AccountId) = form.update { it.copy(parent = id, openSheet = null) }
+  /** Categories are a set: tapping one toggles it, and the sheet stays open. */
+  fun onToggleCategory(id: CategoryId) = form.update {
+    it.copy(categories = if (id in it.categories) it.categories - id else it.categories + id)
+  }
 
   fun onToggleRefill() = form.update { it.copy(refillMonthly = !it.refillMonthly).withNextRefill() }
 
@@ -104,44 +109,42 @@ class AddBudgetViewModel(
   fun save() {
     // Gate on the raw form, not on `canSave`: `nameError` is derived in the uiState
     // combine and never written back here, so reading it off `form` would leave Save
-    // permanently blocked. CreateBudget remains the authority on duplicate names.
+    // permanently blocked. CreateEnvelope remains the authority on duplicate names.
     val state = form.value
-    val parent = state.parent
     val amount = state.calculator.settled().value
-    if (state.name.isBlank() || parent == null || amount == null || !amount.isPositive || state.submitting) return
+    if (state.name.isBlank() || amount == null || !amount.isPositive || state.submitting) return
     form.update { it.copy(submitting = true) }
 
     viewModelScope.launch {
-      val budget = createBudget(
+      val created = createEnvelope(
         name = state.name.trim(),
-        parentAccountId = parent,
+        categoryIds = state.categories.toList(),
         color = state.colorKey,
         icon = state.iconKey,
       )
-      when (budget) {
+      when (created) {
         is Either.Left -> {
           form.update { it.copy(submitting = false) }
           effectChannel.send(AddBudgetEffect.ShowMessage(UiText.Res(R.string.add_budget_error_generic)))
-          return@launch
         }
 
         is Either.Right -> {
           // The envelope exists from here on. The schedule and the first funding are
-          // additive: if either fails the budget is still real, so we say so rather
-          // than pretending the whole save failed.
+          // additive: if either fails the budget is still real, so we don't pretend
+          // the whole save failed.
+          val envelope = created.value
           if (state.refillMonthly) {
             createRecurringSchedule(
-              RecurringDraft.Allocation(
-                name = state.name.trim(),
+              RecurringDraft.Assign(
+                name = envelope.name,
                 amount = amount,
                 recurrence = Recurrence.Monthly(state.refillDay),
-                fromAccount = parent,
-                toBudget = budget.value.id,
+                toEnvelope = envelope.id,
               ),
             )
           }
           if (state.fundNow) {
-            recordTransaction(TransactionDraft.Allocation(parent, budget.value.id, amount, clock.now()))
+            envelopes.assign(from = null, to = envelope.id, amount = amount, recordedAt = clock.now(), note = null)
           }
           effectChannel.send(AddBudgetEffect.NavigateBack)
         }
@@ -149,11 +152,11 @@ class AddBudgetViewModel(
     }
   }
 
-  private fun nameErrorFor(name: String, accounts: List<Account>): NameError? {
+  private fun nameErrorFor(name: String, existing: List<Envelope>): NameError? {
     val trimmed = name.trim()
     return when {
       trimmed.isEmpty() -> NameError.Blank
-      accounts.any { !it.isArchived && it.name == trimmed } -> NameError.Taken
+      existing.any { it.name == trimmed } -> NameError.Taken
       else -> null
     }
   }

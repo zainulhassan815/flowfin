@@ -3,18 +3,24 @@ package com.flowfin.core.database
 import app.cash.sqldelight.ColumnAdapter
 import app.cash.sqldelight.EnumColumnAdapter
 import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.AssignmentId
 import com.flowfin.core.model.Cadence
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
 import com.flowfin.core.model.DebtDirection
 import com.flowfin.core.model.DebtId
 import com.flowfin.core.model.DebtStatus
+import com.flowfin.core.model.EnvelopeId
+import com.flowfin.core.model.FiledBy
+import com.flowfin.core.model.GroupId
 import com.flowfin.core.model.PersonId
+import com.flowfin.core.model.RecurringKind
 import com.flowfin.core.model.RecurringScheduleId
 import com.flowfin.core.model.RecurringStatus
 import com.flowfin.core.model.TransactionId
 import com.flowfin.core.model.TransactionKind
+import com.flowfin.core.model.TransactionSource
 import kotlinx.datetime.Instant
 import kotlin.uuid.Uuid
 
@@ -32,14 +38,24 @@ val PersonIdAdapter            = idAdapter(::PersonId)             { it.value }
 val DebtIdAdapter              = idAdapter(::DebtId)               { it.value }
 val TransactionIdAdapter       = idAdapter(::TransactionId)        { it.value }
 val RecurringScheduleIdAdapter = idAdapter(::RecurringScheduleId)  { it.value }
+val EnvelopeIdAdapter          = idAdapter(::EnvelopeId)           { it.value }
+val AssignmentIdAdapter        = idAdapter(::AssignmentId)         { it.value }
+val GroupIdAdapter             = idAdapter(::GroupId)              { it.value }
 
-val AccountTypeAdapter     = EnumColumnAdapter<AccountType>()
+val AccountSubtypeAdapter  = EnumColumnAdapter<AccountSubtype>()
 val CategoryScopeAdapter   = EnumColumnAdapter<CategoryScope>()
 val DebtDirectionAdapter   = EnumColumnAdapter<DebtDirection>()
 val DebtStatusAdapter      = EnumColumnAdapter<DebtStatus>()
 val RecurringStatusAdapter = EnumColumnAdapter<RecurringStatus>()
 val CadenceAdapter         = EnumColumnAdapter<Cadence>()
 val TransactionKindAdapter = EnumColumnAdapter<TransactionKind>()
+val TransactionSourceAdapter = EnumColumnAdapter<TransactionSource>()
+val RecurringKindAdapter   = EnumColumnAdapter<RecurringKind>()
+
+val FiledByAdapter: ColumnAdapter<FiledBy, String> = object : ColumnAdapter<FiledBy, String> {
+  override fun decode(databaseValue: String): FiledBy = FiledBy(databaseValue)
+  override fun encode(value: FiledBy): String = value.value
+}
 
 val InstantAdapter: ColumnAdapter<Instant, Long> = object : ColumnAdapter<Instant, Long> {
   override fun decode(databaseValue: Long): Instant = Instant.fromEpochMilliseconds(databaseValue)

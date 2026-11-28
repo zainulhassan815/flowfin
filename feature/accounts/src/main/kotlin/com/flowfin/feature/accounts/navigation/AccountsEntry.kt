@@ -12,6 +12,7 @@ import com.flowfin.core.navigation.AccountDetailRoute
 import com.flowfin.core.navigation.AccountsRoute
 import com.flowfin.core.navigation.AddAccountRoute
 import com.flowfin.core.navigation.AddBudgetRoute
+import com.flowfin.core.navigation.BudgetDetailRoute
 import com.flowfin.core.navigation.Navigator
 import com.flowfin.core.ui.resolve
 import com.flowfin.feature.accounts.AccountsListScreen
@@ -29,6 +30,7 @@ fun EntryProviderScope<NavKey>.accountsEntry(navigator: Navigator) {
       state = state,
       onAddAccount = { navigator.navigate(AddAccountRoute) },
       onAccountClick = { id -> navigator.navigate(AccountDetailRoute(id.value.toString())) },
+      onBudgetClick = { id -> navigator.navigate(BudgetDetailRoute(id.value.toString())) },
       onSetBudget = { navigator.navigate(AddBudgetRoute) },
     )
   }
@@ -55,7 +57,7 @@ fun EntryProviderScope<NavKey>.accountsEntry(navigator: Navigator) {
       onNameChange = viewModel::onNameChange,
       onSelectIcon = viewModel::onSelectIcon,
       onSelectColor = viewModel::onSelectColor,
-      onSelectParent = viewModel::onSelectParent,
+      onToggleCategory = viewModel::onToggleCategory,
       onToggleRefill = viewModel::onToggleRefill,
       onSelectRefillDay = viewModel::onSelectRefillDay,
       onToggleFundNow = viewModel::onToggleFundNow,

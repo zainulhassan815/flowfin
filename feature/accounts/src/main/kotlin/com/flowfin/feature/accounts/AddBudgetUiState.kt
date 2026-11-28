@@ -1,31 +1,34 @@
 package com.flowfin.feature.accounts
 
 import androidx.annotation.StringRes
-import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.Money
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.CalculatorState
 import com.flowfin.core.ui.UiText
 
 /** Which sheet the Add-Budget form has open, if any. */
-enum class AddBudgetSheet { Parent, RefillDay }
+enum class AddBudgetSheet { Categories, RefillDay }
 
-/** A real account a budget can be funded from. */
-data class BudgetParentOption(
-  val id: AccountId,
+/**
+ * An expense category the budget can cover. [currentBudget] names the budget it
+ * already draws on, if any — choosing it here moves it.
+ */
+data class BudgetCategoryOption(
+  val id: CategoryId,
   val name: String,
   val iconKey: String?,
   val colorKey: String?,
-  val balance: String,
+  val currentBudget: String?,
 )
 
 /**
  * The Add-Budget form.
  *
- * A budget is an envelope: money physically moves into it, and what's left in it is
- * the truth. [refillMonthly] adds the rhythm on top — a funding schedule that tops
- * it up on [refillDay] every month — so the envelope keeps carrying over while the
- * user still gets a monthly figure to read a budget against.
+ * A budget is an envelope: money is given a job, and what's left in it is the truth.
+ * [categories] are the spending that draws on it by default. [refillMonthly] adds
+ * the rhythm — a funding schedule that tops it up on [refillDay] every month — so
+ * the envelope keeps carrying over while the user still gets a monthly figure.
  *
  * Funding is monthly-only by design. Weekly or yearly envelope funding isn't a thing
  * anyone asked for, and [com.flowfin.core.model.Recurrence] can express it whenever
@@ -36,8 +39,8 @@ data class AddBudgetUiState(
   val name: String = "",
   val iconKey: String = BUDGET_ICON_KEYS.first(),
   val colorKey: String = BUDGET_COLOR_KEYS.first(),
-  val parent: AccountId? = null,
-  val parentOptions: List<BudgetParentOption> = emptyList(),
+  val categories: Set<CategoryId> = emptySet(),
+  val categoryOptions: List<BudgetCategoryOption> = emptyList(),
   val calculator: CalculatorState = CalculatorState(),
   val amountWhole: String = "0",
   val amountDecimal: String? = null,
@@ -52,7 +55,7 @@ data class AddBudgetUiState(
   val nameError: NameError? = NameError.Blank,
   val submitting: Boolean = false,
 ) {
-  val selectedParent: BudgetParentOption? get() = parentOptions.firstOrNull { it.id == parent }
+  val selectedCategories: List<BudgetCategoryOption> get() = categoryOptions.filter { it.id in categories }
 
   /**
    * The one thing still missing, in reading order — the form's own explanation for
@@ -62,7 +65,6 @@ data class AddBudgetUiState(
   val blockedReason: Int?
     get() = when {
       nameError != null -> R.string.add_budget_blocked_name
-      parent == null -> R.string.add_budget_blocked_parent
       amount == null || !amount.isPositive -> R.string.add_budget_blocked_amount
       else -> null
     }

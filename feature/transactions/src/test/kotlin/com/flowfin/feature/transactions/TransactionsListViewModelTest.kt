@@ -1,7 +1,7 @@
 package com.flowfin.feature.transactions
 
 import app.cash.turbine.test
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.AccountSubtype
 import com.flowfin.core.model.CategoryScope
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Transaction
@@ -27,8 +27,8 @@ class TransactionsListViewModelTest {
   @AfterTest fun tearDown() = Dispatchers.resetMain()
 
   private val now = Instant.parse("2026-12-27T10:00:00Z")
-  private val bank = account("Bank", AccountType.REAL)
-  private val cash = account("Cash", AccountType.REAL)
+  private val bank = account("Bank")
+  private val cash = account("Cash", AccountSubtype.CASH)
   private val salary = category("Salary", CategoryScope.INCOME, color = "salary")
   private val food = category("Food", CategoryScope.EXPENSE, color = "food")
 

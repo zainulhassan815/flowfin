@@ -17,6 +17,8 @@ import com.flowfin.core.model.RecurringDraft
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.CalculatorState
 import com.flowfin.core.ui.MoneyFormatter
+import com.flowfin.core.ui.colorKey
+import com.flowfin.core.ui.iconKey
 import com.flowfin.core.ui.UiText
 import com.flowfin.core.ui.press
 import kotlinx.coroutines.channels.Channel
@@ -81,16 +83,8 @@ class AddRecurringViewModel(
 
   fun onNameChange(text: String) = form.update { it.copy(name = text) }
 
-  fun onSelectType(type: RecurringEntryType) {
-    // Income can't fire into a budget envelope, so a budget pick doesn't carry over.
-    val selectedIsBudget = uiState.value.selectedAccount()?.isBudget == true
-    form.update {
-      it.copy(
-        type = type,
-        category = null, // category scope changes with type
-        account = if (type == RecurringEntryType.Income && selectedIsBudget) null else it.account,
-      )
-    }
+  fun onSelectType(type: RecurringEntryType) = form.update {
+    it.copy(type = type, category = null) // category scope changes with type
   }
 
   fun onSelectFrequency(frequency: RecurringFrequency) = form.update { it.copy(frequency = frequency) }
@@ -115,7 +109,11 @@ class AddRecurringViewModel(
     val account = state.account ?: return
     val category = state.category ?: return
     val draft = when (state.type) {
-      RecurringEntryType.Expense -> RecurringDraft.Expense(state.name.trim(), amount, state.recurrence, account, category)
+      // A fired expense draws on the category's budget, the same default a one-off gets.
+      RecurringEntryType.Expense -> RecurringDraft.Expense(
+        state.name.trim(), amount, state.recurrence, account, category,
+        envelope = state.categoryOptions.firstOrNull { it.id == category }?.defaultBudget,
+      )
       RecurringEntryType.Income -> RecurringDraft.Income(state.name.trim(), amount, state.recurrence, account, category)
     }
     form.update { it.copy(submitting = true) }
@@ -139,6 +137,7 @@ class AddRecurringViewModel(
       is RecurringError.InvalidAccountForKind -> R.string.add_recurring_error_income_account
       is RecurringError.CategoryNotFound -> R.string.add_tx_error_category_not_found
       RecurringError.CategoryScopeMismatch -> R.string.add_tx_error_category_scope
+      is RecurringError.EnvelopeNotFound -> R.string.add_tx_error_budget_not_found
       is RecurringError.ScheduleNotFound, is RecurringError.Unexpected -> R.string.add_tx_error_generic
     },
   )
@@ -173,13 +172,12 @@ class AddRecurringViewModel(
   private fun AccountBalance.toOption() = RecurringAccountOption(
     id = account.id,
     name = account.name,
-    iconKey = account.icon ?: if (account.isBudget) "wallet" else "bank",
-    colorKey = account.color ?: if (account.isBudget) "other" else "bank",
+    iconKey = account.iconKey(),
+    colorKey = account.colorKey(),
     balance = money.display(balance),
-    isBudget = account.isBudget,
   )
 
-  private fun Category.toOption() = RecurringCategoryOption(id, name, icon, color)
+  private fun Category.toOption() = RecurringCategoryOption(id, name, icon, color, defaultEnvelopeId)
 }
 
 private const val STOP_TIMEOUT_MS = 5_000L

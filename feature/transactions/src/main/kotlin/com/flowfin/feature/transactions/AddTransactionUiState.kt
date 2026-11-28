@@ -3,6 +3,7 @@ package com.flowfin.feature.transactions
 import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
+import com.flowfin.core.model.EnvelopeId
 import androidx.annotation.StringRes
 import com.flowfin.core.model.Money
 import com.flowfin.core.resources.R
@@ -23,11 +24,12 @@ val EntryType.scope: CategoryScope?
   }
 
 /** Which picker sheet is open. */
-enum class AddSheet { FromAccount, ToAccount, Category, Date, Note }
+enum class AddSheet { FromAccount, ToAccount, Category, Budget, Date, Note }
 
 /** Picker options (display + the id the form input holds). */
-data class AccountOption(val id: AccountId, val name: String, val iconKey: String?, val colorKey: String?, val balance: String, val isBudget: Boolean)
-data class CategoryOption(val id: CategoryId, val name: String, val iconKey: String?, val colorKey: String?)
+data class AccountOption(val id: AccountId, val name: String, val iconKey: String?, val colorKey: String?, val balance: String)
+data class CategoryOption(val id: CategoryId, val name: String, val iconKey: String?, val colorKey: String?, val defaultBudget: EnvelopeId?)
+data class BudgetOption(val id: EnvelopeId, val name: String, val iconKey: String?, val colorKey: String?, val balance: String)
 
 enum class AmountError { Empty }
 enum class RequiredError { Missing }
@@ -61,9 +63,16 @@ data class AddTransactionUiState(
   val fromAccount: AccountSelection = AccountSelection(null),
   val toAccount: AccountSelection = AccountSelection(null),
   val category: CategorySelection = CategorySelection(null),
+  /**
+   * The budget an expense draws on; null is unbudgeted. It follows the chosen
+   * category's default until the user picks one themselves ([budgetPicked]).
+   */
+  val budget: EnvelopeId? = null,
+  val budgetPicked: Boolean = false,
   val note: String = "",
   val accountOptions: List<AccountOption> = emptyList(),
   val categoryOptions: List<CategoryOption> = emptyList(),
+  val budgetOptions: List<BudgetOption> = emptyList(),
   val openSheet: AddSheet? = null,
   /** A money event, so the form opens on the amount and the keypad opens with it. */
   val amountFocused: Boolean = true,
@@ -95,4 +104,5 @@ data class AddTransactionUiState(
   fun selectedFrom(): AccountOption? = accountOptions.firstOrNull { it.id == fromAccount.value }
   fun selectedTo(): AccountOption? = accountOptions.firstOrNull { it.id == toAccount.value }
   fun selectedCategory(): CategoryOption? = categoryOptions.firstOrNull { it.id == category.value }
+  fun selectedBudget(): BudgetOption? = budgetOptions.firstOrNull { it.id == budget }
 }

@@ -74,7 +74,7 @@ class AddDebtViewModel(
       personOptions = people.map { it.toOption() },
       // Debt money only moves through real, active accounts — the borrow/lend
       // use cases reject anything else, so don't offer it.
-      accountOptions = balances.filter { it.account.isReal && !it.account.isArchived }.map { it.toOption() },
+      accountOptions = balances.filter { !it.account.isArchived }.map { it.toOption() },
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), form.value)
 

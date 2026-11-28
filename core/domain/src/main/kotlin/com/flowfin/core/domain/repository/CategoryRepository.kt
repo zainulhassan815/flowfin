@@ -5,6 +5,7 @@ import com.flowfin.core.domain.error.CategoryError
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
+import com.flowfin.core.model.EnvelopeId
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -38,6 +39,10 @@ interface CategoryRepository {
     color: String?,
     displayOrder: Int,
   ): Either<CategoryError, Unit>
+
+  /** Points an expense category at the envelope its spending draws on; null
+   *  leaves it unbudgeted. Applies to defaults too — it's the user's call. */
+  suspend fun setDefaultEnvelope(id: CategoryId, envelope: EnvelopeId?): Either<CategoryError, Unit>
 
   suspend fun archive(id: CategoryId): Either<CategoryError, Unit>
 

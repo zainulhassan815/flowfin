@@ -15,6 +15,8 @@ data class Category(
   val icon: String?,
   val color: String?,
   val displayOrder: Int,
+  /** The budget an expense here draws on unless the entry says otherwise. */
+  val defaultEnvelopeId: EnvelopeId?,
   val createdAt: Instant,
   val updatedAt: Instant,
   val archivedAt: Instant?,

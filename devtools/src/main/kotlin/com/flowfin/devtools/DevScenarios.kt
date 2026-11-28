@@ -5,8 +5,9 @@ import arrow.core.getOrElse
 import com.flowfin.core.database.FlowFinDatabase
 import com.flowfin.core.domain.repository.CategoryRepository
 import com.flowfin.core.domain.repository.DebtRepository
+import com.flowfin.core.domain.repository.EnvelopeRepository
 import com.flowfin.core.domain.repository.RecurringRepository
-import com.flowfin.core.domain.usecase.CreateBudget
+import com.flowfin.core.domain.usecase.CreateEnvelope
 import com.flowfin.core.domain.usecase.CreatePerson
 import com.flowfin.core.domain.usecase.CreateRealAccount
 import com.flowfin.core.domain.usecase.RecordBorrow
@@ -18,6 +19,7 @@ import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
 import com.flowfin.core.model.DebtId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Recurrence
 import com.flowfin.core.model.RecurringDraft
@@ -72,7 +74,8 @@ internal class DevScenarios(
   private val categories: CategoryRepository,
   private val recurring: RecurringRepository,
   private val createRealAccount: CreateRealAccount,
-  private val createBudget: CreateBudget,
+  private val createEnvelope: CreateEnvelope,
+  private val envelopes: EnvelopeRepository,
   private val recordTransaction: RecordTransaction,
   private val createPerson: CreatePerson,
   private val recordBorrow: RecordBorrow,
@@ -101,6 +104,8 @@ internal class DevScenarios(
         DevScenario.NEGATIVE_BALANCE -> negativeBalance()
         DevScenario.OVERSPENT_BUDGET -> overspentBudget()
       }
+      db.devQueries.anchorOpeningsToHistory()
+      db.devQueries.anchorEnvelopeStartsToHistory()
       "Seeded — ${scenario.title}"
     }.getOrElse { "Failed: ${it.message}" }
   }
@@ -116,8 +121,8 @@ internal class DevScenarios(
   /**
    * The flagship state, and the one to reach for first: a user three months in,
    * with every screen carrying real-looking data at once — three real accounts,
-   * four funded envelopes, every transaction kind (income / expense / transfer /
-   * allocation / reallocation), recurring schedules in each bucket, debts both
+   * four funded budgets (each covering its categories, one paid partly in cash),
+   * income / expense / transfer rows, money moved between budgets, recurring schedules in each bucket, debts both
    * directions, and custom plus archived categories.
    *
    * Income and funding land on the 1st of each month so Reports' month navigation
@@ -131,10 +136,12 @@ internal class DevScenarios(
     val cash = createRealAccount("Cash", openingBalance = Money(350_000), color = "cash", icon = "wallet", displayOrder = 1).bind()
     val jazz = createRealAccount("JazzCash", openingBalance = Money(120_000), color = "mobile", icon = "mobile", displayOrder = 2).bind()
 
-    val food = createBudget("Food", bank.id, color = "food", icon = "restaurant").bind().id
-    val transport = createBudget("Transport", bank.id, color = "transport", icon = "directions_bus", displayOrder = 1).bind().id
-    val bills = createBudget("Bills", bank.id, color = "utilities", icon = "bolt", displayOrder = 2).bind().id
-    val shopping = createBudget("Shopping", bank.id, color = "shop", icon = "shopping_bag", displayOrder = 3).bind().id
+    // Each budget covers the categories its spending is filed under, so an entry in
+    // one of them draws on it by default — the way the Add form behaves.
+    val food = budget("Food", "food", "restaurant", 0, listOf(expenseCategory("restaurant"), expenseCategory("shopping_cart")))
+    val transport = budget("Transport", "transport", "directions_bus", 1, listOf(expenseCategory("directions_bus")))
+    val bills = budget("Bills", "utilities", "bolt", 2, listOf(expenseCategory("bolt")))
+    val shopping = budget("Shopping", "shop", "shopping_bag", 3, listOf(expenseCategory("shopping_bag")))
 
     // Two customs the user actually files against, and one they've since retired —
     // the Categories screen shows all three sections that way.
@@ -149,50 +156,52 @@ internal class DevScenarios(
     val freelance = incomeCategory("work")
     val gift = incomeCategory("card_giftcard")
 
-    // The repeating month. Day-of-month, where it's paid from, category, note, rupees.
+    // The repeating month: day-of-month, the account that paid, the budget it drew
+    // on (null: unbudgeted), category icon, note, rupees. Cash spending draws on the
+    // same budgets card spending does — the case budgets-as-accounts couldn't record.
     val pattern = listOf(
-      Spend(3, bills, "bolt", "Electricity", 620_000),
-      Spend(4, cash.id, "restaurant", "Chai and samosa", 45_000),
-      Spend(5, transport, "directions_bus", "Fuel", 550_000),
-      Spend(6, food, "shopping_cart", "Weekly groceries", 780_000),
-      Spend(7, cash.id, "restaurant", "Breakfast", 80_000),
-      Spend(8, jazz.id, "bolt", "Mobile top-up", 100_000),
-      Spend(9, food, "restaurant", "Dinner out", 320_000),
-      Spend(11, bills, "bolt", "Internet", 350_000),
-      Spend(12, shopping, "shopping_bag", "Kurta", 450_000),
-      Spend(13, transport, "directions_bus", "Careem rides", 240_000),
-      Spend(14, cash.id, "shopping_cart", "Vegetables", 150_000),
-      Spend(15, food, "shopping_cart", "Kirana run", 690_000),
-      Spend(16, cash.id, "spa", "Haircut", 120_000),
-      Spend(17, cash.id, "directions_bus", "Rickshaw", 90_000),
-      Spend(18, bank.id, "favorite", "Pharmacy", 180_000),
-      Spend(19, food, "restaurant", "Lunch with the team", 260_000),
-      Spend(21, bills, "bolt", "Gas bill", 280_000),
-      Spend(22, shopping, "shopping_bag", "Shoes", 620_000),
-      Spend(23, transport, "directions_bus", "Petrol", 500_000),
-      Spend(24, bank.id, "school", "Course fee", 900_000),
-      Spend(25, food, "shopping_cart", "Month-end stock-up", 720_000),
-      Spend(26, cash.id, "restaurant", "Street food", 60_000),
-      Spend(27, bank.id, "movie", "Cinema", 300_000),
-      Spend(28, jazz.id, "subscriptions", "Netflix", 150_000),
-      Spend(29, cash.id, "shopping_bag", "Gift for Ammi", 200_000),
+      Spend(3, bank.id, bills, "bolt", "Electricity", 620_000),
+      Spend(4, cash.id, food, "restaurant", "Chai and samosa", 45_000),
+      Spend(5, bank.id, transport, "directions_bus", "Fuel", 550_000),
+      Spend(6, bank.id, food, "shopping_cart", "Weekly groceries", 780_000),
+      Spend(7, cash.id, food, "restaurant", "Breakfast", 80_000),
+      Spend(8, jazz.id, bills, "bolt", "Mobile top-up", 100_000),
+      Spend(9, bank.id, food, "restaurant", "Dinner out", 320_000),
+      Spend(11, bank.id, bills, "bolt", "Internet", 350_000),
+      Spend(12, bank.id, shopping, "shopping_bag", "Kurta", 450_000),
+      Spend(13, jazz.id, transport, "directions_bus", "Careem rides", 240_000),
+      Spend(14, cash.id, food, "shopping_cart", "Vegetables", 150_000),
+      Spend(15, bank.id, food, "shopping_cart", "Kirana run", 690_000),
+      Spend(16, cash.id, null, "spa", "Haircut", 120_000),
+      Spend(17, cash.id, transport, "directions_bus", "Rickshaw", 90_000),
+      Spend(18, bank.id, null, "favorite", "Pharmacy", 180_000),
+      Spend(19, bank.id, food, "restaurant", "Lunch with the team", 260_000),
+      Spend(21, bank.id, bills, "bolt", "Gas bill", 280_000),
+      Spend(22, bank.id, shopping, "shopping_bag", "Shoes", 620_000),
+      Spend(23, bank.id, transport, "directions_bus", "Petrol", 500_000),
+      Spend(24, bank.id, null, "school", "Course fee", 900_000),
+      Spend(25, bank.id, food, "shopping_cart", "Month-end stock-up", 720_000),
+      Spend(26, cash.id, food, "restaurant", "Street food", 60_000),
+      Spend(27, bank.id, null, "movie", "Cinema", 300_000),
+      Spend(28, jazz.id, null, "subscriptions", "Netflix", 150_000),
+      Spend(29, cash.id, shopping, "shopping_bag", "Gift for Ammi", 200_000),
     )
 
     for (m in MONTHS_OF_HISTORY - 1 downTo 0) {
       // Paid, funded, and the rent gone — all on the 1st, before anything is spent.
       onDay(m, 1, hour = 9)?.let { record(TransactionDraft.Income(bank.id, Money(15_000_000), salary, "Monthly salary", it)) }
-      onDay(m, 1, hour = 10)?.let { record(TransactionDraft.Allocation(bank.id, food, Money(2_800_000), it)) }
-      onDay(m, 1, hour = 11)?.let { record(TransactionDraft.Allocation(bank.id, transport, Money(1_300_000), it)) }
-      onDay(m, 1, hour = 12)?.let { record(TransactionDraft.Allocation(bank.id, bills, Money(1_300_000), it)) }
-      onDay(m, 1, hour = 13)?.let { record(TransactionDraft.Allocation(bank.id, shopping, Money(1_100_000), it)) }
-      onDay(m, 2, hour = 10)?.let { record(TransactionDraft.Expense(bank.id, Money(4_500_000), expenseCategory("home"), "Rent", it)) }
+      onDay(m, 1, hour = 10)?.let { fund(food, Money(2_800_000), it) }
+      onDay(m, 1, hour = 11)?.let { fund(transport, Money(1_300_000), it) }
+      onDay(m, 1, hour = 12)?.let { fund(bills, Money(1_300_000), it) }
+      onDay(m, 1, hour = 13)?.let { fund(shopping, Money(1_100_000), it) }
+      onDay(m, 2, hour = 10)?.let { record(TransactionDraft.Expense(bank.id, Money(4_500_000), expenseCategory("home"), null, "Rent", it)) }
       onDay(m, 3, hour = 17)?.let { record(TransactionDraft.Transfer(bank.id, cash.id, Money(1_000_000), "ATM withdrawal", it)) }
-      onDay(m, 7, hour = 10)?.let { record(TransactionDraft.Expense(bank.id, Money(200_000), charity, "Monthly donation", it)) }
+      onDay(m, 7, hour = 10)?.let { record(TransactionDraft.Expense(bank.id, Money(200_000), charity, null, "Monthly donation", it)) }
       onDay(m, 8, hour = 12)?.let { record(TransactionDraft.Income(bank.id, Money(300_000), gift, "Eidi", it)) }
       onDay(m, 10, hour = 13)?.let { record(TransactionDraft.Transfer(bank.id, jazz.id, Money(300_000), "Top up wallet", it)) }
       onDay(m, 14, hour = 16)?.let { record(TransactionDraft.Income(bank.id, Money(1_800_000), freelance, "Logo work", it)) }
-      onDay(m, 17, hour = 18)?.let { record(TransactionDraft.Expense(cash.id, Money(140_000), pets, "Cat food", it)) }
-      onDay(m, 20, hour = 14)?.let { record(TransactionDraft.Reallocation(shopping, food, Money(200_000), it)) }
+      onDay(m, 17, hour = 18)?.let { record(TransactionDraft.Expense(cash.id, Money(140_000), pets, null, "Cat food", it)) }
+      onDay(m, 20, hour = 14)?.let { envelopes.assign(shopping, food, Money(200_000), it, note = null).bind() }
 
       pattern.forEach { spend ->
         // A plausible hour off the day, so a day's rows carry an order rather than
@@ -203,6 +212,7 @@ internal class DevScenarios(
             from = spend.from,
             amount = wobble(spend.amount, m, spend.day),
             category = expenseCategory(spend.icon),
+            envelope = spend.budget,
             note = spend.note,
             recordedAt = at,
           ),
@@ -225,14 +235,14 @@ internal class DevScenarios(
     val spotify = expenseSchedule("Spotify", Money(90_000), Recurrence.Monthly(15), bank.id, expenseCategory("subscriptions"), daysFromNow(9))
     recurring.pause(spotify).bind()
 
-    // Each envelope's monthly refill as a real funding schedule, matching the
-    // allocations the loop above has already fired. Without these the budgets
+    // Each budget's monthly refill as a real funding schedule, matching the
+    // fundings the loop above has already made. Without these the budgets
     // have no declared monthly figure, and their cards fall back to the lifetime
     // picture — three months of funding under one month of spend.
-    allocationSchedule("Food refill", Money(2_800_000), bank.id, food)
-    allocationSchedule("Transport refill", Money(1_300_000), bank.id, transport)
-    allocationSchedule("Bills refill", Money(1_300_000), bank.id, bills)
-    allocationSchedule("Shopping refill", Money(1_100_000), bank.id, shopping)
+    fundingSchedule("Food refill", Money(2_800_000), food)
+    fundingSchedule("Transport refill", Money(1_300_000), transport)
+    fundingSchedule("Bills refill", Money(1_300_000), bills)
+    fundingSchedule("Shopping refill", Money(1_100_000), shopping)
 
     seedDebts(bank.id)
     backdateHistory(days = MONTHS_OF_HISTORY * 31 + 5)
@@ -253,16 +263,16 @@ internal class DevScenarios(
     categories.ensureDefaultsSeeded().bind()
     val bank = bank(Money(3_000_000))
     val cash = createRealAccount("Cash", openingBalance = Money(200_000), color = "cash", icon = "wallet", displayOrder = 1).bind()
-    val food = createBudget("Food", bank.id, color = "food", icon = "restaurant").bind()
+    val food = budget("Food", "food", "restaurant", 0, listOf(expenseCategory("restaurant"), expenseCategory("shopping_cart")))
 
     record(TransactionDraft.Income(bank.id, Money(15_000_000), incomeCategory("payments"), "Monthly salary", daysAgo(4)))
-    record(TransactionDraft.Allocation(bank.id, food.id, Money(2_500_000), daysAgo(4)))
+    fund(food, Money(2_500_000), daysAgo(4))
     record(TransactionDraft.Transfer(bank.id, cash.id, Money(800_000), "ATM withdrawal", daysAgo(4)))
-    record(TransactionDraft.Expense(bank.id, Money(4_500_000), expenseCategory("home"), "Rent", daysAgo(3)))
-    record(TransactionDraft.Expense(food.id, Money(780_000), expenseCategory("shopping_cart"), "Groceries", daysAgo(3)))
-    record(TransactionDraft.Expense(cash.id, Money(90_000), expenseCategory("directions_bus"), "Rickshaw", daysAgo(2)))
-    record(TransactionDraft.Expense(food.id, Money(260_000), expenseCategory("restaurant"), "Lunch", daysAgo(1)))
-    record(TransactionDraft.Expense(bank.id, Money(620_000), expenseCategory("bolt"), "Electricity", daysAgo(0)))
+    record(TransactionDraft.Expense(bank.id, Money(4_500_000), expenseCategory("home"), null, "Rent", daysAgo(3)))
+    record(TransactionDraft.Expense(bank.id, Money(780_000), expenseCategory("shopping_cart"), food, "Groceries", daysAgo(3)))
+    record(TransactionDraft.Expense(cash.id, Money(90_000), expenseCategory("directions_bus"), null, "Rickshaw", daysAgo(2)))
+    record(TransactionDraft.Expense(cash.id, Money(260_000), expenseCategory("restaurant"), food, "Lunch", daysAgo(1)))
+    record(TransactionDraft.Expense(bank.id, Money(620_000), expenseCategory("bolt"), null, "Electricity", daysAgo(0)))
 
     // Day 1 is the oldest account's creation day, so four days back reads "Day 5".
     backdateHistory(days = 4)
@@ -273,23 +283,23 @@ internal class DevScenarios(
     categories.ensureDefaultsSeeded().bind()
     val bank = bank(Money(4_000_000))
     val cash = createRealAccount("Cash", openingBalance = Money(300_000), color = "cash", icon = "wallet", displayOrder = 1).bind()
-    val food = createBudget("Food", bank.id, color = "food", icon = "restaurant").bind()
+    val food = budget("Food", "food", "restaurant", 0, listOf(expenseCategory("restaurant"), expenseCategory("shopping_cart")))
     val salary = incomeCategory("payments")
 
     // Everything is at least a fortnight old, so this calendar week reads empty.
     for (m in 1 downTo 0) {
       onDay(m, 1)?.takeIf { it <= daysAgo(15) }?.let { at ->
         record(TransactionDraft.Income(bank.id, Money(15_000_000), salary, "Monthly salary", at))
-        record(TransactionDraft.Allocation(bank.id, food.id, Money(2_500_000), at))
+        fund(food, Money(2_500_000), at)
       }
     }
-    record(TransactionDraft.Expense(bank.id, Money(4_500_000), expenseCategory("home"), "Rent", daysAgo(38)))
-    record(TransactionDraft.Expense(food.id, Money(720_000), expenseCategory("shopping_cart"), "Groceries", daysAgo(34)))
-    record(TransactionDraft.Expense(cash.id, Money(150_000), expenseCategory("restaurant"), "Dinner out", daysAgo(29)))
-    record(TransactionDraft.Expense(bank.id, Money(620_000), expenseCategory("bolt"), "Electricity", daysAgo(24)))
-    record(TransactionDraft.Expense(food.id, Money(680_000), expenseCategory("shopping_cart"), "Groceries", daysAgo(21)))
-    record(TransactionDraft.Expense(bank.id, Money(300_000), expenseCategory("movie"), "Cinema", daysAgo(18)))
-    record(TransactionDraft.Expense(cash.id, Money(90_000), expenseCategory("directions_bus"), "Rickshaw", daysAgo(15)))
+    record(TransactionDraft.Expense(bank.id, Money(4_500_000), expenseCategory("home"), null, "Rent", daysAgo(38)))
+    record(TransactionDraft.Expense(bank.id, Money(720_000), expenseCategory("shopping_cart"), food, "Groceries", daysAgo(34)))
+    record(TransactionDraft.Expense(cash.id, Money(150_000), expenseCategory("restaurant"), food, "Dinner out", daysAgo(29)))
+    record(TransactionDraft.Expense(bank.id, Money(620_000), expenseCategory("bolt"), null, "Electricity", daysAgo(24)))
+    record(TransactionDraft.Expense(bank.id, Money(680_000), expenseCategory("shopping_cart"), food, "Groceries", daysAgo(21)))
+    record(TransactionDraft.Expense(bank.id, Money(300_000), expenseCategory("movie"), null, "Cinema", daysAgo(18)))
+    record(TransactionDraft.Expense(cash.id, Money(90_000), expenseCategory("directions_bus"), null, "Rickshaw", daysAgo(15)))
     backdateHistory(days = 70)
   }
 
@@ -305,6 +315,7 @@ internal class DevScenarios(
         recurrence = Recurrence.Monthly(dayOfMonth = 1),
         fromAccount = bank.id,
         category = expense,
+        envelope = null,
       ),
       firstDueAt = daysAgo(3),
     ).bind()
@@ -432,16 +443,16 @@ internal class DevScenarios(
     val (_, expense) = seedCategories()
     val bank = createRealAccount("Bank", openingBalance = Money(100_000), color = "bank", icon = "bank").bind()
     // Spend past the opening balance — balance goes negative (allowed, warns).
-    record(TransactionDraft.Expense(bank.id, Money(500_000), expense, "Emergency repair", daysAgo(1)))
+    record(TransactionDraft.Expense(bank.id, Money(500_000), expense, null, "Emergency repair", daysAgo(1)))
   }
 
   private suspend fun overspentBudget() {
     val (_, expense) = seedCategories()
     val bank = bank(Money(5_000_000))
-    val food = createBudget("Food", bank.id, color = "food", icon = "restaurant").bind()
-    record(TransactionDraft.Allocation(bank.id, food.id, Money(1_000_000), daysAgo(5)))
-    // Spend more than the envelope was funded — progress clamps at full.
-    record(TransactionDraft.Expense(food.id, Money(1_500_000), expense, "Dining out", daysAgo(2)))
+    val food = budget("Food", "food", "restaurant", 0, listOf(expense))
+    fund(food, Money(1_000_000), daysAgo(5))
+    // Spend more than the budget was funded — progress clamps at full.
+    record(TransactionDraft.Expense(bank.id, Money(1_500_000), expense, food, "Dining out", daysAgo(2)))
   }
 
   private suspend fun bank(opening: Money): Account =
@@ -455,19 +466,26 @@ internal class DevScenarios(
     category: CategoryId,
     firstDueAt: Instant,
   ): RecurringScheduleId =
-    recurring.create(RecurringDraft.Expense(name, amount, recurrence, from, category), firstDueAt).bind().id
+    recurring.create(RecurringDraft.Expense(name, amount, recurrence, from, category, envelope = null), firstDueAt).bind().id
 
-  /** A budget's monthly refill: money moves from a real account into the envelope
-   *  on the 1st, the cadence Add Budget offers. */
-  private suspend fun allocationSchedule(
+  /** A budget covering [categories], so their spending draws on it by default. */
+  private suspend fun budget(name: String, color: String, icon: String, order: Int, categories: List<CategoryId>): EnvelopeId =
+    createEnvelope(name, categoryIds = categories, color = color, icon = icon, displayOrder = order).bind().id
+
+  /** Money given to a budget from Unassigned. */
+  private suspend fun fund(budget: EnvelopeId, amount: Money, at: Instant) {
+    envelopes.assign(from = null, to = budget, amount = amount, recordedAt = at, note = null).bind()
+  }
+
+  /** A budget's monthly refill on the 1st, the cadence Add Budget offers. */
+  private suspend fun fundingSchedule(
     name: String,
     amount: Money,
-    from: AccountId,
-    toBudget: AccountId,
+    budget: EnvelopeId,
   ): RecurringScheduleId {
     val monthly = Recurrence.Monthly(dayOfMonth = 1)
     return recurring.create(
-      RecurringDraft.Allocation(name, amount, monthly, from, toBudget),
+      RecurringDraft.Assign(name, amount, monthly, budget),
       firstDueAt = monthly.nextDueAfter(clock.now(), zone),
     ).bind().id
   }
@@ -551,6 +569,7 @@ internal class DevScenarios(
   private data class Spend(
     val day: Int,
     val from: AccountId,
+    val budget: EnvelopeId?,
     val icon: String,
     val note: String,
     val amount: Long,

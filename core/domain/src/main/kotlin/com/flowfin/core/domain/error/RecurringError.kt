@@ -2,6 +2,7 @@ package com.flowfin.core.domain.error
 
 import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.CategoryId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.RecurringScheduleId
 
 /**
@@ -17,6 +18,7 @@ sealed interface RecurringError {
   data class InvalidAccountForKind(val reason: String) : RecurringError
   data class CategoryNotFound(val id: CategoryId) : RecurringError
   data object CategoryScopeMismatch : RecurringError
+  data class EnvelopeNotFound(val id: EnvelopeId) : RecurringError
   data class ScheduleNotFound(val id: RecurringScheduleId) : RecurringError
   data class Unexpected(val cause: Throwable) : RecurringError
 }

@@ -5,7 +5,9 @@ package com.flowfin.core.model
  * mirror the `TEXT CHECK`-constrained columns in the `.sq` files exactly.
  */
 
-enum class AccountType { REAL, BUDGET }
+/** What kind of place an account is. Drives defaults (icon), and tells a parser how
+ *  to read a message: a CARD's reported figure is available limit, not balance. */
+enum class AccountSubtype { BANK, CASH, WALLET, CARD, SAVINGS, OTHER }
 
 enum class CategoryScope { EXPENSE, INCOME }
 
@@ -20,11 +22,17 @@ enum class Cadence { WEEKLY, MONTHLY, YEARLY }
 enum class TransactionKind {
   INCOME,
   EXPENSE,
+  REFUND,
   TRANSFER,
-  ALLOCATION,
-  REALLOCATION,
+  ADJUSTMENT,
   DEBT_BORROW,
   DEBT_LEND,
   DEBT_REPAY_OUT,
   DEBT_REPAY_IN,
 }
+
+/** The three things a schedule can fire: income, an expense, or a budget's funding. */
+enum class RecurringKind { INCOME, EXPENSE, ASSIGN }
+
+/** How a ledger row got there. */
+enum class TransactionSource { MANUAL, CAPTURE, RECURRING, IMPORT, SYSTEM }

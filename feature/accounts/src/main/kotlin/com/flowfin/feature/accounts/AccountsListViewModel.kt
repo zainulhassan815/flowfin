@@ -5,9 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.domain.usecase.ObserveBudgetStatus
 import com.flowfin.core.model.AccountBalance
-import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.BudgetPeriod
 import com.flowfin.core.model.BudgetStatus
+import com.flowfin.core.model.EnvelopeBalance
 import com.flowfin.core.model.Money
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.BudgetProgressUi
@@ -35,33 +35,29 @@ class AccountsListViewModel(
     accounts.observeBalances(),
     budgetStatus(),
   ) { balances, budgets ->
-    buildState(balances, budgets.associateBy { it.account.id })
+    buildState(balances, budgets)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AccountsListUiState.Loading)
 
   private fun buildState(
     balances: List<AccountBalance>,
-    budgetsById: Map<AccountId, BudgetStatus>,
+    budgets: List<BudgetStatus>,
   ): AccountsListUiState {
     if (balances.isEmpty()) return AccountsListUiState.Empty
 
-    val accountsById = balances.associate { it.account.id to it.account }
-    val real = balances.filter { it.account.isReal }
-    val budget = balances.filter { it.account.isBudget }
-    val realSum = real.fold(Money.ZERO) { sum, b -> sum + b.balance }
-    val budgetSum = budget.fold(Money.ZERO) { sum, b -> sum + b.balance }
-    val total = realSum + budgetSum
+    // Accounts hold all the money; budgets are labels on part of it, so the total
+    // is the accounts alone and the budget figure is a share of it, not added to it.
+    val total = balances.fold(Money.ZERO) { sum, b -> sum + b.balance }
+    val budgeted = budgets.fold(Money.ZERO) { sum, b -> sum + b.remaining }
 
     return AccountsListUiState.Content(
       currency = money.symbol,
       totalWhole = money.whole(total),
       totalDecimal = money.fraction(total),
-      realTotal = money.displayWhole(realSum),
-      budgetTotal = money.displayWhole(budgetSum),
+      realTotal = money.displayWhole(total),
+      budgetTotal = money.displayWhole(budgeted),
       accountCount = balances.size,
-      real = real.map { it.toCardUi(accountsById, money) },
-      budgets = budget.map {
-        it.toCardUi(accountsById, money, progress = budgetsById[it.account.id]?.toProgressUi())
-      },
+      real = balances.map { it.toCardUi(money) },
+      budgets = budgets.map { EnvelopeBalance(it.envelope, it.remaining).toCardUi(money, progress = it.toProgressUi()) },
     )
   }
 

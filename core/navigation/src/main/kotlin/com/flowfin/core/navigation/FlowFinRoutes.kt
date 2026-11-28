@@ -58,6 +58,10 @@ import kotlinx.serialization.Serializable
  */
 @Serializable data class AccountDetailRoute(val accountId: String) : NavKey
 
+/** A budget envelope's detail. Like [AccountDetailRoute], [envelopeId] is the id's
+ *  plain string form. */
+@Serializable data class BudgetDetailRoute(val envelopeId: String) : NavKey
+
 @Serializable data object TransactionsRoute : NavKey
 
 /**

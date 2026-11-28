@@ -3,7 +3,9 @@ package com.flowfin.core.data
 import com.flowfin.core.database.Accounts
 import com.flowfin.core.database.BalanceForAll
 import com.flowfin.core.database.Categories
+import com.flowfin.core.database.Assignments
 import com.flowfin.core.database.Debts
+import com.flowfin.core.database.Envelopes
 import com.flowfin.core.database.Persons
 import com.flowfin.core.database.Recurring_schedules
 import com.flowfin.core.database.SelectAllWithRemaining
@@ -13,12 +15,15 @@ import com.flowfin.core.database.Transactions
 import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.Cadence
+import com.flowfin.core.model.Assignment
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.Debt
 import com.flowfin.core.model.DebtDirection
 import com.flowfin.core.model.DebtId
 import com.flowfin.core.model.DebtStatus
 import com.flowfin.core.model.DebtWithRemaining
+import com.flowfin.core.model.Envelope
+import com.flowfin.core.model.EnvelopeBalance
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.Person
 import com.flowfin.core.model.PersonId
@@ -36,10 +41,11 @@ import kotlinx.datetime.Instant
 internal fun Accounts.toModel(): Account = Account(
   id = id,
   name = name,
-  type = type,
+  subtype = subtype,
+  inBudget = in_budget != 0L,
   currency = currency,
-  parentAccountId = parent_account_id,
   openingBalance = Money(opening_balance_minor),
+  openingBalanceAt = opening_balance_at,
   color = color,
   icon = icon,
   displayOrder = display_order.toInt(),
@@ -52,10 +58,11 @@ internal fun BalanceForAll.toAccountBalance(): AccountBalance = AccountBalance(
   account = Account(
     id = id,
     name = name,
-    type = type,
+    subtype = subtype,
+    inBudget = in_budget != 0L,
     currency = currency,
-    parentAccountId = parent_account_id,
     openingBalance = Money(opening_balance_minor),
+    openingBalanceAt = opening_balance_at,
     color = color,
     icon = icon,
     displayOrder = display_order.toInt(),
@@ -68,13 +75,18 @@ internal fun BalanceForAll.toAccountBalance(): AccountBalance = AccountBalance(
 
 internal fun Transactions.toModel(): Transaction = Transaction(
   id = id,
+  groupId = group_id,
   kind = kind,
   fromAccountId = from_account_id,
   toAccountId = to_account_id,
   amount = Money(amount_minor),
   categoryId = category_id,
+  envelopeId = envelope_id,
+  payee = payee,
   note = note,
   recordedAt = recorded_at,
+  source = source,
+  filedBy = filed_by,
   recurringId = recurring_id,
   debtId = debt_id,
   createdAt = created_at,
@@ -89,9 +101,53 @@ internal fun Categories.toModel(): Category = Category(
   icon = icon,
   color = color,
   displayOrder = display_order.toInt(),
+  defaultEnvelopeId = default_envelope_id,
   createdAt = created_at,
   updatedAt = updated_at,
   archivedAt = archived_at,
+)
+
+internal fun Envelopes.toModel(): Envelope = Envelope(
+  id = id,
+  name = name,
+  currency = currency,
+  monthlyTarget = monthly_target_minor?.let(::Money),
+  startedAt = started_at,
+  color = color,
+  icon = icon,
+  displayOrder = display_order.toInt(),
+  createdAt = created_at,
+  updatedAt = updated_at,
+  archivedAt = archived_at,
+)
+
+internal fun com.flowfin.core.database.Balances.toEnvelopeBalance(): EnvelopeBalance = EnvelopeBalance(
+  envelope = Envelope(
+    id = id,
+    name = name,
+    currency = currency,
+    monthlyTarget = monthly_target_minor?.let(::Money),
+    startedAt = started_at,
+    color = color,
+    icon = icon,
+    displayOrder = display_order.toInt(),
+    createdAt = created_at,
+    updatedAt = updated_at,
+    archivedAt = archived_at,
+  ),
+  balance = Money(balance_minor),
+)
+
+internal fun Assignments.toModel(): Assignment = Assignment(
+  id = id,
+  fromEnvelopeId = from_envelope_id,
+  toEnvelopeId = to_envelope_id,
+  amount = Money(amount_minor),
+  recordedAt = recorded_at,
+  recurringId = recurring_id,
+  note = note,
+  createdAt = created_at,
+  updatedAt = updated_at,
 )
 
 internal fun Persons.toModel(): Person = Person(
@@ -106,10 +162,13 @@ internal fun Persons.toModel(): Person = Person(
 internal fun Recurring_schedules.toModel(): RecurringSchedule = RecurringSchedule(
   id = id,
   name = name,
+  kind = kind,
   amount = Money(amount_minor),
+  amountIsEstimate = amount_is_estimate != 0L,
   fromAccountId = from_account_id,
   toAccountId = to_account_id,
   categoryId = category_id,
+  envelopeId = envelope_id,
   recurrence = recurrence(cadence, day_of_week, day_of_month, month_of_year),
   nextDueAt = next_due_at,
   status = status,

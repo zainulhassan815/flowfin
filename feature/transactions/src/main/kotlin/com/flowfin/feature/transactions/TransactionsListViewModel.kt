@@ -114,7 +114,7 @@ class TransactionsListViewModel(
       .map { (id, monthItems) ->
         val net = externalNet(monthItems)
         // The net is a whole-month figure, so it's only honest on the unfiltered view;
-        // a month of internal moves only (transfers / allocations) has none to show.
+        // a month of internal moves only (transfers, adjustments) has none to show.
         val showNet = active == TxFilter.All && !net.isZero
         MonthSection(
           id = id,
@@ -143,7 +143,7 @@ class TransactionsListViewModel(
     bucket?.let { b -> TransactionKind.entries.filterTo(mutableSetOf()) { it.rowKind() == b } }
 
   /** This month's headline movement: external inflows minus outflows; internal
-   *  moves (transfers / allocations) don't count. Mirrors `observeNetChange`. */
+   *  moves (transfers, adjustments) don't count. Mirrors `observeNetChange`. */
   private fun externalNet(items: List<Item>): Money =
     items.fold(Money.ZERO) { acc, item ->
       when (item.kind.rowKind()) {

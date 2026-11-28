@@ -101,7 +101,7 @@ class RecordPaymentViewModel(
       ),
       saveLabel = UiText.Res(if (owing) R.string.debt_detail_sheet_save else R.string.debt_detail_sheet_save_receipt),
       accounts = balances
-        .filter { it.account.isReal && !it.account.isArchived }
+        .filter { !it.account.isArchived }
         .map {
           RepaymentAccountUi(
             id = it.account.id,

@@ -2,7 +2,6 @@ package com.flowfin.core.data
 
 import com.flowfin.core.domain.error.DebtError
 import com.flowfin.core.domain.repository.PersonRepository
-import com.flowfin.core.domain.usecase.CreateBudget
 import com.flowfin.core.domain.usecase.CreatePerson
 import com.flowfin.core.domain.usecase.CreateRealAccount
 import com.flowfin.core.domain.usecase.RecordBorrow
@@ -31,8 +30,7 @@ class DebtRepositoryTest {
   private val debts = DebtRepositoryImpl(db, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
   private val transactions = TransactionRepositoryImpl(db.transactionsQueries, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
 
-  private val createReal = CreateRealAccount(accounts)
-  private val createBudget = CreateBudget(accounts)
+  private val createReal = CreateRealAccount(accounts, FixedClock(Instant.fromEpochMilliseconds(0)))
   private val createPerson = CreatePerson(persons)
   private val borrow = RecordBorrow(accounts, persons, debts)
   private val lend = RecordLend(accounts, persons, debts)
@@ -98,17 +96,6 @@ class DebtRepositoryTest {
     repay(debt.id, bank.id, Money(1_000_000), recordedAt = at).rightOrFail()
 
     assertEquals(Money(-200_000), debts.observeByDirection(DebtDirection.I_OWE).first().single().remaining)
-  }
-
-  @Test
-  fun `borrowing into a budget is rejected`() = runTest {
-    val bank = createReal("Bank", openingBalance = Money(1_000_000)).rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
-    val ahmed = createPerson("Ahmed").rightOrFail()
-
-    val result = borrow(ahmed.id, food.id, Money(100_000), recordedAt = at)
-
-    assertEquals(DebtError.AccountNotReal, result.leftOrFail())
   }
 
   @Test

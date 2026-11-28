@@ -35,7 +35,12 @@ fun Transaction.toRowUi(
   // Money enters an account iff it's the destination. Viewed from one account
   // ([perspective]) this flips an internal move's sign — a transfer reads +in on the
   // receiver and −out on the payer; the global feed keeps its by-kind convention.
-  val moneyIn = if (perspective != null) toAccountId == perspective else kind.rowKind() == RowKind.Income
+  val moneyIn = when {
+    perspective != null -> toAccountId == perspective
+    // An adjustment goes either way; which side it touched says which.
+    kind == TransactionKind.ADJUSTMENT -> toAccountId != null
+    else -> kind.rowKind() == RowKind.Income
+  }
   return TxRowUi(
     id = id,
     name = when (kind) {
@@ -44,9 +49,10 @@ fun Transaction.toRowUi(
       TransactionKind.INCOME, TransactionKind.EXPENSE ->
         (recurringId?.let { note?.takeIf(String::isNotBlank) } ?: category?.name)
           ?.let(UiText::Raw) ?: UiText.Res(R.string.tx_uncategorized)
+      TransactionKind.REFUND ->
+        UiText.Res(R.string.tx_refund, listOf(category?.name?.let(UiText::Raw) ?: UiText.Res(R.string.tx_uncategorized)))
       TransactionKind.TRANSFER -> UiText.Res(R.string.tx_transfer)
-      TransactionKind.ALLOCATION -> UiText.Res(R.string.tx_allocation)
-      TransactionKind.REALLOCATION -> UiText.Res(R.string.tx_reallocation)
+      TransactionKind.ADJUSTMENT -> UiText.Res(R.string.tx_adjustment)
       TransactionKind.DEBT_BORROW, TransactionKind.DEBT_LEND,
       TransactionKind.DEBT_REPAY_OUT, TransactionKind.DEBT_REPAY_IN -> debtName(debtPersons)
     },
@@ -55,11 +61,11 @@ fun Transaction.toRowUi(
     decimal = money.fraction(amount),
     kind = kind.rowKind(),
     iconKey = when (kind) {
-      TransactionKind.INCOME, TransactionKind.EXPENSE -> category?.icon
+      TransactionKind.INCOME, TransactionKind.EXPENSE, TransactionKind.REFUND -> category?.icon
       else -> "sync_alt"
     },
     colorKey = when (kind) {
-      TransactionKind.INCOME, TransactionKind.EXPENSE -> category?.color
+      TransactionKind.INCOME, TransactionKind.EXPENSE, TransactionKind.REFUND -> category?.color
       else -> null
     },
   )
@@ -99,14 +105,14 @@ fun dateLabel(date: LocalDate, today: LocalDate): UiText {
 /**
  * The 3-way display bucket for a domain [TransactionKind] — the single source of
  * truth shared by a row's colour/sign (here), the ledger's per-month net, and the
- * ledger's filter. Income covers external inflows (income, borrowing, repayments
- * received); Expense the outflows; Transfer the internal moves (transfer,
- * allocation, reallocation).
+ * ledger's filter. Income covers external inflows (income, refunds, borrowing,
+ * repayments received); Expense the outflows; Transfer the moves that aren't
+ * either (transfers between your own accounts, and balance adjustments).
  */
 fun TransactionKind.rowKind(): RowKind = when (this) {
-  TransactionKind.INCOME, TransactionKind.DEBT_BORROW, TransactionKind.DEBT_REPAY_IN -> RowKind.Income
+  TransactionKind.INCOME, TransactionKind.REFUND, TransactionKind.DEBT_BORROW, TransactionKind.DEBT_REPAY_IN -> RowKind.Income
   TransactionKind.EXPENSE, TransactionKind.DEBT_LEND, TransactionKind.DEBT_REPAY_OUT -> RowKind.Expense
-  TransactionKind.TRANSFER, TransactionKind.ALLOCATION, TransactionKind.REALLOCATION -> RowKind.Transfer
+  TransactionKind.TRANSFER, TransactionKind.ADJUSTMENT -> RowKind.Transfer
 }
 
 /**
@@ -116,14 +122,14 @@ fun TransactionKind.rowKind(): RowKind = when (this) {
  */
 private fun Transaction.rowMeta(perspective: AccountId?, fromName: String, toName: String): String = when {
   perspective == null -> when (kind) {
-    TransactionKind.INCOME -> toName
+    TransactionKind.INCOME, TransactionKind.REFUND -> toName
     TransactionKind.EXPENSE -> fromName
-    TransactionKind.TRANSFER, TransactionKind.ALLOCATION, TransactionKind.REALLOCATION -> "$fromName → $toName"
+    TransactionKind.TRANSFER -> "$fromName → $toName"
     // A debt touches at most one account, and an off-book one touches none — then
     // the note (the reason it was recorded) is the only thing left to show.
     else -> toName.ifEmpty { fromName }.ifEmpty { note.orEmpty() }
   }
-  kind == TransactionKind.TRANSFER || kind == TransactionKind.ALLOCATION || kind == TransactionKind.REALLOCATION ->
+  kind == TransactionKind.TRANSFER ->
     if (toAccountId == perspective) "From $fromName" else "To $toName"
   else -> note.orEmpty()
 }

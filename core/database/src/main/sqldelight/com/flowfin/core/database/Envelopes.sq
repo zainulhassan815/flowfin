@@ -1,0 +1,96 @@
+import com.flowfin.core.model.EnvelopeId;
+import kotlinx.datetime.Instant;
+
+-- Budgets. An envelope is a label on the pool of money in in-budget accounts,
+-- not a place money sits: funding one moves nothing (see Assignments.sq), and
+-- spending from one is an EXPENSE out of a real account with `envelope_id` set.
+--
+-- `started_at` bounds what the envelope is charged for: spending recorded
+-- before it (imported history, say) stays in reports but not in this balance.
+
+CREATE TABLE envelopes (
+  id                   BLOB    AS EnvelopeId NOT NULL PRIMARY KEY,
+  name                 TEXT                  NOT NULL,
+  currency             TEXT                  NOT NULL DEFAULT 'PKR',
+  monthly_target_minor INTEGER,
+  started_at           INTEGER AS Instant    NOT NULL,
+  color                TEXT,
+  icon                 TEXT,
+  display_order        INTEGER               NOT NULL DEFAULT 0,
+  created_at           INTEGER AS Instant    NOT NULL,
+  updated_at           INTEGER AS Instant    NOT NULL,
+  archived_at          INTEGER AS Instant,
+  CHECK (monthly_target_minor IS NULL OR monthly_target_minor > 0)
+);
+
+CREATE UNIQUE INDEX envelopes_name_unique
+  ON envelopes(name)
+  WHERE archived_at IS NULL;
+
+selectAllActive:
+SELECT *
+FROM envelopes
+WHERE archived_at IS NULL
+ORDER BY display_order, name;
+
+selectById:
+SELECT *
+FROM envelopes
+WHERE id = ?;
+
+countActiveWithName:
+SELECT COUNT(*) FROM envelopes WHERE name = :name AND archived_at IS NULL;
+
+insert:
+INSERT INTO envelopes (
+  id, name, currency, monthly_target_minor, started_at,
+  color, icon, display_order, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateBasics:
+UPDATE envelopes
+SET name                 = :name,
+    monthly_target_minor = :monthlyTargetMinor,
+    color                = :color,
+    icon                 = :icon,
+    display_order        = :displayOrder,
+    updated_at           = :updatedAt
+WHERE id = :id;
+
+archive:
+UPDATE envelopes
+SET archived_at = :archivedAt,
+    updated_at  = :updatedAt
+WHERE id = :id AND archived_at IS NULL;
+
+-- What's left in each active envelope: assigned in − assigned out − spent
+-- + refunded, where spending counts only from the envelope's start. A TRANSFER
+-- carries an envelope only when money leaves the pool for an off-budget account
+-- (a savings goal), and draws from the envelope like spending does.
+balances:
+SELECT
+  e.*,
+  COALESCE((SELECT SUM(amount_minor) FROM assignments WHERE to_envelope_id   = e.id), 0)
+  - COALESCE((SELECT SUM(amount_minor) FROM assignments WHERE from_envelope_id = e.id), 0)
+  - COALESCE((SELECT SUM(amount_minor) FROM transactions
+              WHERE envelope_id = e.id AND kind IN ('EXPENSE', 'TRANSFER') AND recorded_at >= e.started_at), 0)
+  + COALESCE((SELECT SUM(amount_minor) FROM transactions
+              WHERE envelope_id = e.id AND kind = 'REFUND' AND recorded_at >= e.started_at), 0)
+  AS balance_minor
+FROM envelopes e
+WHERE e.archived_at IS NULL
+ORDER BY e.display_order, e.name;
+
+-- Net spending per envelope since :since (refunds subtract) — a budget's
+-- "spent". Bounded below by each envelope's own start.
+spentSince:
+SELECT
+  t.envelope_id AS envelope_id,
+  COALESCE(SUM(CASE t.kind WHEN 'REFUND' THEN -t.amount_minor ELSE t.amount_minor END), 0) AS spent_minor
+FROM transactions t
+JOIN envelopes e ON e.id = t.envelope_id
+WHERE t.envelope_id IS NOT NULL
+  AND t.kind IN ('EXPENSE', 'TRANSFER', 'REFUND')
+  AND t.recorded_at >= :since
+  AND t.recorded_at >= e.started_at
+GROUP BY t.envelope_id;

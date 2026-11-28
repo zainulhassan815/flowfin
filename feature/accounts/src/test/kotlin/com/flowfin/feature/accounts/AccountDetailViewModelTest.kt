@@ -5,7 +5,9 @@ import com.flowfin.core.designsystem.component.TransactionKind as RowKind
 import com.flowfin.core.model.AccountBalance
 import com.flowfin.core.model.AccountFlow
 import com.flowfin.core.model.AccountId
-import com.flowfin.core.model.AccountType
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.GroupId
+import com.flowfin.core.model.TransactionSource
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.CategoryScope
@@ -63,7 +65,7 @@ class AccountDetailViewModelTest {
 
   @Test
   fun `maps the account hero, balance, flow, and grouped activity`() = runTest {
-    val bank = account("Bank", AccountType.REAL)
+    val bank = account("Bank")
     val salary = category("Salary", CategoryScope.INCOME, icon = "payments", color = "salary")
     // Amounts stay under a lakh so the assertion doesn't depend on the host JVM's
     // grouping locale (Indian lakh grouping is exercised on-device, not here).
@@ -129,7 +131,7 @@ class AccountDetailViewModelTest {
 
   @Test
   fun `an empty ledger hides the flow strip and flags no activity`() = runTest {
-    val cash = account("Cash", AccountType.REAL)
+    val cash = account("Cash", AccountSubtype.CASH)
     viewModel(
       id = cash.id,
       balances = listOf(AccountBalance(cash, Money(2_500_000))),
@@ -143,19 +145,6 @@ class AccountDetailViewModelTest {
     }
   }
 
-  @Test
-  fun `a budget account carries its parent name and budget type`() = runTest {
-    val bank = account("Bank", AccountType.REAL)
-    val food = account("Food", AccountType.BUDGET, parent = bank.id)
-    viewModel(
-      id = food.id,
-      balances = listOf(AccountBalance(bank, Money(4_000_000)), AccountBalance(food, Money(950_000))),
-    ).uiState.test {
-      val content = resolved(AccountDetailUiState.Loading) as AccountDetailUiState.Content
-      assertTrue(content.isBudget)
-      assertEquals("Bank", content.meta)
-    }
-  }
 }
 
 // Transaction fixtures — local to this test; recordedAt is fixed (EPOCH) so the
@@ -175,13 +164,18 @@ private fun tx(
   note: String? = null,
 ): Transaction = Transaction(
   id = TransactionId(Uuid.random()),
+  groupId = GroupId(Uuid.random()),
   kind = kind,
   fromAccountId = from,
   toAccountId = to,
   amount = amount,
   categoryId = category,
+  envelopeId = null,
+  payee = null,
   note = note,
   recordedAt = EPOCH,
+  source = TransactionSource.MANUAL,
+  filedBy = null,
   recurringId = null,
   debtId = null,
   createdAt = EPOCH,

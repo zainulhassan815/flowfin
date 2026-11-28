@@ -6,6 +6,7 @@ import arrow.core.Either
 import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.domain.repository.CategoryRepository
 import com.flowfin.core.domain.repository.DebtRepository
+import com.flowfin.core.domain.repository.EnvelopeRepository
 import com.flowfin.core.domain.repository.RecurringRepository
 import com.flowfin.core.domain.usecase.FireSchedule
 import com.flowfin.core.domain.repository.TransactionRepository
@@ -15,6 +16,7 @@ import com.flowfin.core.model.AccountId
 import com.flowfin.core.model.Category
 import com.flowfin.core.model.CategoryId
 import com.flowfin.core.model.DebtId
+import com.flowfin.core.model.EnvelopeBalance
 import com.flowfin.core.model.Money
 import com.flowfin.core.model.RecurringSchedule
 import com.flowfin.core.model.RecurringScheduleId
@@ -55,6 +57,7 @@ import kotlin.math.roundToInt
  */
 class HomeViewModel(
   accounts: AccountRepository,
+  envelopes: EnvelopeRepository,
   transactions: TransactionRepository,
   categories: CategoryRepository,
   recurring: RecurringRepository,
@@ -76,13 +79,13 @@ class HomeViewModel(
   private val lookups = combine(categories.observeAll(), debts.observePersonNames(), ::Lookups)
 
   val uiState: StateFlow<HomeUiState> = combine(
-    accounts.observeBalances(),
+    combine(accounts.observeBalances(), envelopes.observeBalances(), ::Pair),
     transactions.feed(RECENT_LIMIT),
     lookups,
     recurring.observePending(now),
     transactions.observeNetChange(monthStart, monthEnd),
-  ) { balances, recent, lookup, pending, net ->
-    buildState(balances, recent, lookup, pending, net)
+  ) { (balances, budgets), recent, lookup, pending, net ->
+    buildState(balances, budgets, recent, lookup, pending, net)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), HomeUiState.Loading)
 
   private data class Lookups(val categories: List<Category>, val debtPersons: Map<DebtId, String>)
@@ -117,6 +120,7 @@ class HomeViewModel(
 
   private fun buildState(
     balances: List<AccountBalance>,
+    budgets: List<EnvelopeBalance>,
     recent: List<Transaction>,
     lookup: Lookups,
     pending: List<RecurringSchedule>,
@@ -127,11 +131,10 @@ class HomeViewModel(
     val accountsById = balances.associate { it.account.id to it.account }
     val categoriesById = lookup.categories.associateBy(Category::id)
 
-    val real = balances.filter { it.account.isReal }
-    val budget = balances.filter { it.account.isBudget }
-    val realSum = real.fold(Money.ZERO) { sum, b -> sum + b.balance }
-    val budgetSum = budget.fold(Money.ZERO) { sum, b -> sum + b.balance }
-    val total = realSum + budgetSum // the headline total is exactly the sum of every account
+    // Accounts hold all the money; budgets are labels on part of it. So the headline
+    // is the accounts alone, and "allocated" is the share of it budgets still hold.
+    val total = balances.fold(Money.ZERO) { sum, b -> sum + b.balance }
+    val budgetSum = budgets.fold(Money.ZERO) { sum, b -> sum + b.balance }
 
     return HomeUiState.Content(
       currency = money.symbol,
@@ -139,10 +142,10 @@ class HomeViewModel(
       totalDecimal = money.fraction(total),
       allocated = money.displayWhole(budgetSum),
       aside = heroAside(total, net, daysSinceStart(balances)),
-      realTotal = money.displayWhole(realSum),
-      realAccounts = real.map { it.toCardUi(accountsById, money) },
+      realTotal = money.displayWhole(total),
+      realAccounts = balances.map { it.toCardUi(money) },
       budgetTotal = money.displayWhole(budgetSum),
-      budgetAccounts = budget.map { it.toCardUi(accountsById, money) },
+      budgetAccounts = budgets.map { it.toCardUi(money) },
       pending = pending.take(PENDING_LIMIT).map { it.toPendingUi(accountsById) },
       pendingTotal = pending.size,
       recent = classifyRecent(recent, accountsById, categoriesById, lookup.debtPersons),

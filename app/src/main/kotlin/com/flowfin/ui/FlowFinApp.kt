@@ -40,6 +40,7 @@ import com.flowfin.core.navigation.rememberNavigationState
 import com.flowfin.core.navigation.toEntries
 import com.flowfin.core.resources.R
 import com.flowfin.feature.accounts.navigation.accountDetailEntry
+import com.flowfin.feature.accounts.navigation.budgetDetailEntry
 import com.flowfin.feature.accounts.navigation.accountsEntry
 import com.flowfin.feature.accounts.navigation.addAccountEntry
 import com.flowfin.feature.debts.navigation.addDebtEntry
@@ -91,6 +92,7 @@ fun FlowFinApp(
     homeEntry(navigator)
     accountsEntry(navigator)
     accountDetailEntry(navigator)
+    budgetDetailEntry(navigator)
     recurringEntry(navigator)
     recurringDetailEntry(navigator)
     debtsEntry(navigator)

@@ -2,7 +2,6 @@ package com.flowfin.core.data
 
 import app.cash.turbine.test
 import com.flowfin.core.domain.error.AccountError
-import com.flowfin.core.domain.usecase.CreateBudget
 import com.flowfin.core.domain.usecase.CreateRealAccount
 import com.flowfin.core.model.CategoryScope
 import com.flowfin.core.model.Money
@@ -14,6 +13,7 @@ import kotlinx.datetime.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
 
 class AccountRepositoryTest {
 
@@ -21,8 +21,7 @@ class AccountRepositoryTest {
   private val db = inMemoryDatabase()
   private val accounts = AccountRepositoryImpl(db.accountsQueries, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
   private val transactions = TransactionRepositoryImpl(db.transactionsQueries, UuidV7Generator(), FixedClock(at), Dispatchers.Unconfined)
-  private val createReal = CreateRealAccount(accounts)
-  private val createBudget = CreateBudget(accounts)
+  private val createReal = CreateRealAccount(accounts, FixedClock(Instant.fromEpochMilliseconds(0)))
 
   @Test
   fun `a created account appears in balances at its opening balance`() = runTest {
@@ -74,21 +73,21 @@ class AccountRepositoryTest {
   }
 
   @Test
-  fun `a budget inherits its real parent's currency`() = runTest {
-    val bank = createReal("Bank", currency = "USD").rightOrFail()
+  fun `rows recorded before the opening balance are history, not balance`() = runTest {
+    val opening = Instant.fromEpochMilliseconds(1_700_000_000_000)
+    val bank = createReal("Bank", openingBalance = Money(149_400), openingBalanceAt = opening).rightOrFail()
+    val groceries = db.seedCategory(CategoryScope.EXPENSE, opening)
+    val transactions = TransactionRepositoryImpl(db.transactionsQueries, UuidV7Generator(), FixedClock(opening), Dispatchers.Unconfined)
 
-    val food = createBudget("Food", bank.id).rightOrFail()
+    // An imported message from before the opening balance was taken: already in it.
+    transactions.record(
+      TransactionDraft.Expense(bank.id, Money(600), groceries, envelope = null, note = null, recordedAt = opening - 1.days),
+    ).rightOrFail()
+    // A purchase after it: counts.
+    transactions.record(
+      TransactionDraft.Expense(bank.id, Money(400), groceries, envelope = null, note = null, recordedAt = opening + 1.days),
+    ).rightOrFail()
 
-    assertEquals("USD", food.currency)
-  }
-
-  @Test
-  fun `a budget under a non-real parent is rejected`() = runTest {
-    val bank = createReal("Bank").rightOrFail()
-    val food = createBudget("Food", bank.id).rightOrFail()
-
-    val result = createBudget("Snacks", food.id)
-
-    assertEquals(AccountError.ParentNotReal, result.leftOrFail())
+    assertEquals(Money(149_000), accounts.balanceOf(bank.id))
   }
 }

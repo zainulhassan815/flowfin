@@ -31,10 +31,12 @@ import com.flowfin.core.designsystem.component.TransactionKind
 import com.flowfin.core.designsystem.icon.FlowFinIcons
 import com.flowfin.core.designsystem.theme.FlowFinTheme
 import com.flowfin.core.model.AccountId
+import com.flowfin.core.model.EnvelopeId
 import com.flowfin.core.model.RecurringScheduleId
 import com.flowfin.core.model.TransactionId
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.AccountCardUi
+import com.flowfin.core.ui.CardId
 import com.flowfin.core.ui.TxRowUi
 import com.flowfin.core.ui.UiText
 import kotlin.uuid.Uuid
@@ -46,6 +48,7 @@ fun HomeScreen(
   modifier: Modifier = Modifier,
   onTransactionClick: (TransactionId) -> Unit = {},
   onAccountClick: (AccountId) -> Unit = {},
+  onBudgetClick: (EnvelopeId) -> Unit = {},
   onPayPending: (RecurringScheduleId, String) -> Unit = { _, _ -> },
   onSettings: () -> Unit = {},
   onAddAccount: () -> Unit = {},
@@ -78,7 +81,12 @@ fun HomeScreen(
         state = state,
         modifier = Modifier.weight(1f),
         onTransactionClick = onTransactionClick,
-        onAccountClick = onAccountClick,
+        onCardClick = { id ->
+          when (id) {
+            is CardId.Account -> onAccountClick(id.id)
+            is CardId.Budget -> onBudgetClick(id.id)
+          }
+        },
         onPayPending = onPayPending,
         onAllAccounts = onAllAccounts,
         onAllPending = onAllPending,
@@ -97,7 +105,7 @@ private fun HomeContent(
   state: HomeUiState.Content,
   modifier: Modifier = Modifier,
   onTransactionClick: (TransactionId) -> Unit,
-  onAccountClick: (AccountId) -> Unit,
+  onCardClick: (CardId) -> Unit,
   onPayPending: (RecurringScheduleId, String) -> Unit,
   onAllAccounts: () -> Unit,
   onAllPending: () -> Unit,
@@ -105,7 +113,7 @@ private fun HomeContent(
 ) {
   LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = 96.dp)) {
     heroItem(state)
-    accountsSection(state, onAccountClick, onAllAccounts)
+    accountsSection(state, onCardClick, onAllAccounts)
     pendingSection(state, onPayPending, onAllPending)
     recentSection(state, onTransactionClick, onAllRecent)
   }
@@ -160,14 +168,14 @@ private fun PreviewHome() = FlowFinTheme {
       aside = HeroAside.Trend(percent = "+12%", rising = true),
       realTotal = "Rs 47,000",
       realAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
-        AccountCardUi(AccountId(Uuid.random()), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
       ),
       budgetTotal = "Rs 16,000",
       budgetAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Food", "Bank", "9,000", ".00", "restaurant", "food", isBudget = true),
-        AccountCardUi(AccountId(Uuid.random()), "Transport", "Bank", "4,500", ".00", "directions_bus", "transport", isBudget = true),
-        AccountCardUi(AccountId(Uuid.random()), "Fun", "Bank", "2,500", ".00", "movie", "fun", isBudget = true),
+        AccountCardUi(CardId.Budget(EnvelopeId(Uuid.random())), "Food", "Bank", "9,000", ".00", "restaurant", "food", isBudget = true),
+        AccountCardUi(CardId.Budget(EnvelopeId(Uuid.random())), "Transport", "Bank", "4,500", ".00", "directions_bus", "transport", isBudget = true),
+        AccountCardUi(CardId.Budget(EnvelopeId(Uuid.random())), "Fun", "Bank", "2,500", ".00", "movie", "fun", isBudget = true),
       ),
       pending = listOf(
         PendingRowUi(RecurringScheduleId(Uuid.random()), "Gym Membership", "Rs 5,000 · Bank", UiText.Raw("Due today"), PendingUrgency.Due),
@@ -214,12 +222,12 @@ private fun PreviewHomeNoEntries() = FlowFinTheme {
       aside = HeroAside.Settling(dayLabel = UiText.Raw("Day 1")),
       realTotal = "Rs 47,000",
       realAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
-        AccountCardUi(AccountId(Uuid.random()), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
       ),
       budgetTotal = "Rs 16,000",
       budgetAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Food", "Bank", "16,000", ".00", "restaurant", "food", isBudget = true),
+        AccountCardUi(CardId.Budget(EnvelopeId(Uuid.random())), "Food", "Bank", "16,000", ".00", "restaurant", "food", isBudget = true),
       ),
       pending = emptyList(),
       pendingTotal = 0,
@@ -241,12 +249,12 @@ private fun PreviewHomeQuiet() = FlowFinTheme {
       aside = HeroAside.Trend(percent = "+12%", rising = true),
       realTotal = "Rs 47,000",
       realAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
-        AccountCardUi(AccountId(Uuid.random()), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
       ),
       budgetTotal = "Rs 16,000",
       budgetAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Food", "Bank", "16,000", ".00", "restaurant", "food", isBudget = true),
+        AccountCardUi(CardId.Budget(EnvelopeId(Uuid.random())), "Food", "Bank", "16,000", ".00", "restaurant", "food", isBudget = true),
       ),
       pending = emptyList(),
       pendingTotal = 0,
@@ -268,12 +276,12 @@ private fun PreviewHomeEarlyData() = FlowFinTheme {
       aside = HeroAside.Settling(dayLabel = UiText.Raw("Day 5")),
       realTotal = "Rs 47,000",
       realAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
-        AccountCardUi(AccountId(Uuid.random()), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Bank", "", "40,000", ".00", "bank", "bank", isBudget = false),
+        AccountCardUi(CardId.Account(AccountId(Uuid.random())), "Cash", "", "7,000", ".00", "wallet", "cash", isBudget = false),
       ),
       budgetTotal = "Rs 16,000",
       budgetAccounts = listOf(
-        AccountCardUi(AccountId(Uuid.random()), "Food", "Bank", "16,000", ".00", "restaurant", "food", isBudget = true),
+        AccountCardUi(CardId.Budget(EnvelopeId(Uuid.random())), "Food", "Bank", "16,000", ".00", "restaurant", "food", isBudget = true),
       ),
       pending = emptyList(),
       pendingTotal = 0,
