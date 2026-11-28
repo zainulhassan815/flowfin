@@ -1,301 +1,155 @@
 # FlowFin — data model
 
-> **Being redesigned.** [`schema-v2.md`](schema-v2.md) replaces budget-as-account with envelopes, and adds capture and balance-check tables. This doc describes v1 until that lands.
+Schema v2. Design rationale and the stress-test matrix that shaped it: [`schema-v2.md`](schema-v2.md).
 
-Six tables. Money is a single ledger (`transactions`); everything else is a relationship pointing at it. Balances are computed.
+Money is a single ledger (`transactions`). Everything else is either a relationship pointing at it (debts, schedules), a layer over it (budgets), or something the app heard that may become part of it (captures). Every balance is computed on read.
 
 ## Principles
 
-1. **Money is one table.** Every cash event is a row in `transactions`.
-2. **Relationships live separately.** A debt is a record about a person; the payments are transactions. A recurring schedule is a template; the firings are transactions.
-3. **Balances are computed.** No materialised balance column. `SELECT SUM(...)` on demand.
+1. **Money is one table.** Every movement of real money is a row in `transactions`.
+2. **Accounts hold money; budgets are labels on it.** An account is a place money sits. A budget (an *envelope*) says what part of the pool is for. Funding a budget moves nothing.
+3. **Balances are computed.** No stored counters, no caches.
+4. **Nothing captured counts until it's filed.** Signals live in `captures`; only a confirm (or a trusted rule) writes ledger rows.
+5. **Checkpoints observe, they never set.** A difference between the bank's figure and the ledger's is fixed with an explicit row, so history always explains the number.
 
 ## Conventions
 
-- IDs are UUIDv7 stored as `BLOB(16)`. Time-ordered so inserts stay sequential in the B-tree and `ORDER BY id` is a rough chronological order.
-- Money is `INTEGER` minor units (paise for PKR). No floats anywhere.
-- Timestamps are epoch milliseconds as `INTEGER`; `kotlinx.datetime.Instant` in Kotlin.
-- `PRAGMA foreign_keys = ON` and `journal_mode = WAL` set by the driver on every connection. Both are per-connection in SQLite — not persistent.
-- Every table has `created_at` and `updated_at`.
+- IDs are UUIDv7 stored as `BLOB(16)`, each with a typed wrapper (`AccountId`, `EnvelopeId`, `GroupId`, …).
+- Money is `INTEGER` minor units (paise for PKR). No floats.
+- Timestamps are epoch milliseconds; `kotlinx.datetime.Instant` in Kotlin.
+- `PRAGMA foreign_keys = ON` and `journal_mode = WAL` are set by the driver on every connection.
+- Enum columns are `TEXT` with a `CHECK`; names match the Kotlin enums exactly.
+- Trigger bodies use lowercase `new` / `old` (uppercase trips the SQLDelight parser).
 
 ---
 
-## accounts
+## The money
 
-Holds both real-money locations (Bank, Cash) and budget envelopes (Food, Transport). A budget points at the real account it allocates from via `parent_account_id`.
+### accounts — where money sits
 
-| column                  | type          | notes                            |
-|-------------------------|---------------|----------------------------------|
-| id                      | BLOB PK       | UUIDv7                           |
-| name                    | TEXT          | unique among non-archived        |
-| type                    | TEXT          | `REAL` \| `BUDGET`               |
-| currency                | TEXT          | ISO 4217, `PKR` at launch        |
-| parent_account_id       | BLOB FK NULL  | NULL for REAL, required for BUDGET |
-| opening_balance_minor   | INTEGER       | default 0                        |
-| color                   | TEXT NULL     | UI                               |
-| icon                    | TEXT NULL     | UI                               |
-| display_order           | INTEGER       | default 0                        |
-| created_at              | INTEGER       |                                  |
-| updated_at              | INTEGER       |                                  |
-| archived_at             | INTEGER NULL  | hides from default views         |
+| column | notes |
+|---|---|
+| `id`, `name` | name unique among non-archived |
+| `subtype` | `BANK` \| `CASH` \| `WALLET` \| `CARD` \| `SAVINGS` \| `OTHER`. Drives the default icon, and tells a parser that a `CARD` message reports available limit, not balance |
+| `in_budget` | `1`: part of the pool budgets divide up. `0`: tracked but kept out (savings, a committee) |
+| `currency` | ISO 4217, `PKR` at launch |
+| `opening_balance_minor`, `opening_balance_at` | the balance **as of** that instant |
+| `color`, `icon`, `display_order`, timestamps, `archived_at` | |
 
-**Constraints**
+**Balance** = opening + Σ in − Σ out, over rows with `recorded_at >= opening_balance_at`. Rows recorded earlier are history: they show in reports, not in the balance. That's what lets a 90-day SMS import sit behind an opening balance taken from today's SMS without counting twice.
 
-- `CHECK ((type='REAL' AND parent_account_id IS NULL) OR (type='BUDGET' AND parent_account_id IS NOT NULL))`
-- Trigger: a BUDGET's parent must be `type='REAL'` (CHECK can't subquery).
-- Trigger: a BUDGET's `currency` must equal its parent's `currency`.
-- Partial unique index on `name` where `archived_at IS NULL`.
+A `CARD` account's balance is expected to go negative. Archive instead of delete.
 
-**Why one table for both kinds?** Real and budget accounts have identical mechanics — both can be the source or destination of a transaction. Splitting them would force a polymorphic `from`/`to` or duplicate ledger logic. One table with a `type` discriminator keeps reads simple.
+### transactions — the ledger
 
-**Why archive instead of delete?** Hard-deleting an account would orphan transactions or force a cascade that erases history. Archive hides without losing the past.
+| column | notes |
+|---|---|
+| `id`, `group_id` | a row on its own is its own group; rows written together share one |
+| `kind` | see below |
+| `from_account_id`, `to_account_id` | `ON DELETE RESTRICT` |
+| `amount_minor` | `> 0` |
+| `category_id` | `ON DELETE SET NULL` |
+| `envelope_id` | the budget it draws on. **Stamped at write time**, defaulting from the category, so moving a category never rewrites past months |
+| `payee`, `note` | |
+| `recorded_at` | the user-facing date |
+| `source` | `MANUAL` \| `CAPTURE` \| `RECURRING` \| `IMPORT` \| `SYSTEM` |
+| `filed_by` | null when the user confirmed it; `MATCH` or `RULE:<id>` when the app filed it |
+| `recurring_id`, `debt_id` | `debt_id` is deferred, so a debt and its origin row insert in one transaction |
 
-**Balance formula.** `opening_balance_minor + Σ(amount where to_account_id = id) − Σ(amount where from_account_id = id)`.
+**Kinds**
 
----
+| kind | from | to | category | envelope |
+|---|---|---|---|---|
+| `INCOME` | — | account | income scope | — |
+| `EXPENSE` | account | — | expense scope | optional |
+| `REFUND` | — | account | expense scope | optional — credits the budget back |
+| `TRANSFER` | account | account | — | only when money leaves the pool: from an in-budget account to an off-budget one (a savings goal) |
+| `ADJUSTMENT` | exactly one side | | — | — |
+| `DEBT_BORROW` | — | account or none | — | — |
+| `DEBT_LEND` | account or none | — | — | — |
+| `DEBT_REPAY_OUT` | account or none | — | — | — |
+| `DEBT_REPAY_IN` | — | account or none | — | — |
 
-## transactions
+Shapes are enforced by one per-kind `CHECK`. Only `INCOME` / `EXPENSE` rows carry a `recurring_id`.
 
-The ledger. One row per cash event.
+**Triggers:** both endpoints share a currency; a category's scope matches the kind (`REFUND` takes expense scope); an envelope shares its account's currency; a budgeted `TRANSFER` must leave the pool; nothing is written to an archived account.
 
-| column            | type          | notes                                |
-|-------------------|---------------|--------------------------------------|
-| id                | BLOB PK       | UUIDv7                               |
-| kind              | TEXT          | see kinds below                      |
-| from_account_id   | BLOB FK NULL  | source                               |
-| to_account_id     | BLOB FK NULL  | destination                          |
-| amount_minor      | INTEGER       | `> 0`                                |
-| category_id       | BLOB FK NULL  | `ON DELETE SET NULL`                 |
-| note              | TEXT NULL     |                                      |
-| recorded_at       | INTEGER       | user-facing date                     |
-| recurring_id      | BLOB FK NULL  | `ON DELETE SET NULL`                 |
-| debt_id           | BLOB FK NULL  | `DEFERRABLE INITIALLY DEFERRED`      |
-| created_at        | INTEGER       |                                      |
-| updated_at        | INTEGER       |                                      |
+### categories
 
-**Kinds** (stored, not derived)
-
-| kind             | from   | to     | category | debt | recurring |
-|------------------|--------|--------|----------|------|-----------|
-| `INCOME`         | NULL   | REAL   | required | NULL | optional  |
-| `EXPENSE`        | any    | NULL   | required | NULL | optional  |
-| `TRANSFER`       | REAL   | REAL   | NULL     | NULL | NULL      |
-| `ALLOCATION`     | REAL   | BUDGET | NULL     | NULL | NULL      |
-| `REALLOCATION`   | BUDGET | BUDGET | NULL     | NULL | NULL      |
-| `DEBT_BORROW`    | NULL   | REAL   | NULL     | req  | NULL      |
-| `DEBT_LEND`      | REAL   | NULL   | NULL     | req  | NULL      |
-| `DEBT_REPAY_OUT` | REAL   | NULL   | NULL     | req  | NULL      |
-| `DEBT_REPAY_IN`  | NULL   | REAL   | NULL     | req  | NULL      |
-
-Nullability per kind is enforced by `CHECK`. Account-type constraints (e.g., TRANSFER endpoints must be REAL) are domain invariants — the UI only offers valid pickers.
-
-**Constraints**
-
-- `CHECK (amount_minor > 0)`.
-- Per-kind shape `CHECK` (see Kinds table).
-- `CHECK (NOT (recurring_id IS NOT NULL AND debt_id IS NOT NULL))` — recurring schedules don't fire debt payments in v0.
-- `CHECK ((kind IN ('INCOME','EXPENSE')) OR recurring_id IS NULL)` — recurring is only allowed on income/expense kinds.
-- `CHECK (from_account_id IS NULL OR to_account_id IS NULL OR from_account_id != to_account_id)` — no self-loops.
-
-**Cross-row triggers** (close the gaps `CHECK` can't cover):
-
-- Currency match: both endpoints of a multi-account row must share `currency`.
-- Category scope: `INCOME` rows take INCOME-scope categories; `EXPENSE` rows take EXPENSE-scope.
-- Reallocation parent: both budgets in a `REALLOCATION` must share `parent_account_id`.
-- Archived accounts: a new row's `recorded_at` may not be after either endpoint's `archived_at`.
-
-**Why store `kind`?** Without it the schema accepts ghost rows (all FKs NULL) and every consumer has to re-derive the type from a five-column nullability pattern plus an account-type join. Storing `kind` makes the DB the arbiter and trivialises every read query.
-
-**Why no `SPEND_FROM_BUDGET` kind?** It's just an `EXPENSE` whose `from` is a BUDGET. The budget vs real distinction is recoverable from `accounts.type` when reports need it.
-
-**Why the deferred FK on `debt_id`?** `debts.origin_transaction_id` references back to `transactions.id`, creating a cycle. Deferred FKs let both inserts sit inside one transaction and validate at COMMIT — no `UPDATE` step.
+Expense and income tags. Defaults are seeded and immutable; customs are archivable. `default_envelope_id` (expense scope only, `ON DELETE SET NULL`) is the budget an expense in this category draws on unless the entry says otherwise. It's only a default — the row stamps its own.
 
 ---
 
-## categories
+## Budgets
 
-Tags for expense and income. Defaults are seeded once and immutable; customs are user-created.
+### envelopes
 
-| column        | type         | notes                              |
-|---------------|--------------|------------------------------------|
-| id            | BLOB PK      |                                    |
-| name          | TEXT         |                                    |
-| scope         | TEXT         | `EXPENSE` \| `INCOME`              |
-| is_default    | INTEGER      | `0` \| `1`; immutable when `1`     |
-| icon          | TEXT NULL    |                                    |
-| color         | TEXT NULL    |                                    |
-| display_order | INTEGER      | default 0                          |
-| created_at    | INTEGER      |                                    |
-| updated_at    | INTEGER      |                                    |
-| archived_at   | INTEGER NULL | only valid when `is_default = 0`   |
+| column | notes |
+|---|---|
+| `id`, `name` | name unique among non-archived |
+| `currency` | |
+| `monthly_target_minor` | optional: the figure a month is read against when there's no funding schedule |
+| `started_at` | spending recorded earlier isn't charged here |
+| `color`, `icon`, `display_order`, timestamps, `archived_at` | |
 
-**Why archive on customs?** A used category can't be deleted (FK `SET NULL` would erase the tag from history). Archive hides it from the picker without disturbing past rows. Defaults can't be archived — they're part of the shipped vocabulary.
+### assignments — giving money a job
 
-**Why no "override default" semantics?** Editing seeded data forks the shipped set and complicates future migrations. To get "Food" instead of "Food & Dining", the user creates a custom — boring, predictable.
+`from_envelope_id` → `to_envelope_id`, either side NULL meaning *Unassigned*. Fund is `NULL → Food`; move is `Fun → Food`; release is `Food → NULL`. `recurring_id` links the firings of a funding schedule. No real balance changes, which is why this isn't a ledger row.
 
----
+Archiving an envelope writes a release for whatever is left (or a cover for an overspend) and clears categories that defaulted to it, in one transaction.
 
-## persons
-
-Contacts for debts.
-
-| column            | type         | notes                                          |
-|-------------------|--------------|------------------------------------------------|
-| id                | BLOB PK      |                                                |
-| name              | TEXT         | unique among non-archived, case-insensitive    |
-| avatar_tint_index | INTEGER      | 1–5                                            |
-| created_at        | INTEGER      |                                                |
-| updated_at        | INTEGER      |                                                |
-| archived_at       | INTEGER NULL |                                                |
-
-Partial unique index: `(name COLLATE NOCASE) WHERE archived_at IS NULL`.
-
-**Why case-insensitive uniqueness?** Prevents "Ahmed" and "ahmed" from becoming two contacts via picker typos.
-
----
-
-## recurring_schedules
-
-Templates. Firings are transactions with `recurring_id` set.
-
-| column          | type         | notes                                 |
-|-----------------|--------------|---------------------------------------|
-| id              | BLOB PK      |                                       |
-| name            | TEXT         |                                       |
-| amount_minor    | INTEGER      |                                       |
-| from_account_id | BLOB FK NULL | stamped onto each firing              |
-| to_account_id   | BLOB FK NULL | stamped onto each firing              |
-| category_id     | BLOB FK NULL | stamped onto each firing              |
-| cadence         | TEXT         | `WEEKLY` \| `MONTHLY` \| `YEARLY`     |
-| day_of_week     | INTEGER NULL | 1–7 for WEEKLY                        |
-| day_of_month    | INTEGER NULL | 1–31 for MONTHLY, YEARLY              |
-| month_of_year   | INTEGER NULL | 1–12 for YEARLY                       |
-| next_due_at     | INTEGER      | epoch ms                              |
-| status          | TEXT         | `ACTIVE` \| `PAUSED`                  |
-| paused_at       | INTEGER NULL |                                       |
-| created_at      | INTEGER      |                                       |
-| updated_at      | INTEGER      |                                       |
-
-**Constraints**
-
-- `CHECK` that the right cadence field is populated and the others are NULL.
-- `day_of_month` accepts 1–31; the next-due-at calculator clamps Feb 31 to end-of-month. The user's "due on the 31st" intent is preserved.
-
-**Why split day fields per cadence?** A single `day` integer would encode three meanings into one column — bad for filters and unclear in queries. Separate fields are self-describing and survive future cadences (biweekly, quarterly) without a migration.
-
-**Why no instances table?** Pending is computed (`next_due_at ≤ now AND status = ACTIVE`); history is `WHERE recurring_id = ?`; a skipped firing is just an advancement of `next_due_at`. Nothing in the UI surfaces "you skipped Netflix in April."
-
----
-
-## debts
-
-The relationship. Money movement (origin, repayments) lives in `transactions` with `debt_id` set.
-
-| column                | type         | notes                                  |
-|-----------------------|--------------|----------------------------------------|
-| id                    | BLOB PK      |                                        |
-| person_id             | BLOB FK      | RESTRICT                               |
-| direction             | TEXT         | `I_OWE` \| `OWED_TO_ME`                |
-| original_amount_minor | INTEGER      |                                        |
-| currency              | TEXT         | matches the origin transaction's account |
-| reason                | TEXT NULL    |                                        |
-| status                | TEXT         | `ACTIVE` \| `SETTLED` (user-set)       |
-| origin_transaction_id | BLOB FK      | the first money move; `DEFERRABLE`     |
-| created_at            | INTEGER      |                                        |
-| updated_at            | INTEGER      |                                        |
-| settled_at            | INTEGER NULL |                                        |
-
-**Remaining amount** is computed:
+### The figures
 
 ```
-direction = I_OWE:        original − Σ(DEBT_REPAY_OUT amounts)
-direction = OWED_TO_ME:   original − Σ(DEBT_REPAY_IN amounts)
+envelope(e) = Σ assigned in − Σ assigned out
+            − Σ EXPENSE and TRANSFER with envelope_id = e, since e.started_at
+            + Σ REFUND with envelope_id = e, since e.started_at
+
+pool        = Σ balance(a) for active, in-budget accounts in the base currency
+unassigned  = pool − Σ envelope(e) for active envelopes        (signed)
 ```
 
-**Why is `status` user-set, not computed?** Forgiveness, write-offs, and "we called it even" are real flows. Computing `SETTLED ↔ remaining = 0` would block them.
-
-**Why `currency` on the debt?** When multi-currency arrives later, the debt's currency is the anchor for valid repayment currencies. Adding the column later means backfilling from origin transactions; adding now costs nothing.
-
-**Why pin `origin_transaction_id`?** The borrow/lend transaction is labelled differently in the timeline ("Borrowed from Ahmed"). The pin makes that a one-row lookup instead of a heuristic.
-
-A `BEFORE INSERT` trigger enforces that `currency` matches the origin transaction's account currency.
+Unspent money rolls over. An envelope may go negative (warn, don't block). A budget's status reads against this month when it has a monthly figure (a monthly funding schedule, else its target), otherwise against its lifetime funding. See `ObserveBudgetStatus`.
 
 ---
 
-## Cross-cutting
+## Relationships
 
-**FK delete policies.** Default RESTRICT, with two exceptions:
+### recurring_schedules
 
-| FK                              | policy        | reason                        |
-|---------------------------------|---------------|-------------------------------|
-| `transactions.category_id`      | `SET NULL`    | Deleting a custom category shouldn't block deleting historical rows — the row just loses its tag. |
-| `transactions.recurring_id`     | `SET NULL`    | Deleting a schedule shouldn't block the user; history retains the row, loses the back-pointer. |
-| `transactions.from_account_id`  | `RESTRICT`    | Archive the account instead.  |
-| `transactions.to_account_id`    | `RESTRICT`    | Same.                         |
-| `transactions.debt_id`          | `RESTRICT`    | Delete via the debt screen.   |
-| `debts.person_id`               | `RESTRICT`    | Person with active debt can't be deleted. |
-| `debts.origin_transaction_id`   | `RESTRICT`    | Structural.                   |
-| `recurring_schedules.*`         | `RESTRICT`    | Template needs valid pointers.|
+A template with an explicit `kind`: `INCOME` and `EXPENSE` fire ledger rows; `ASSIGN` (a budget's funding) fires an assignment into `envelope_id`. `amount_is_estimate` marks a bill whose amount varies, so a captured payment can match it within a tolerance. Cadence columns as before: `WEEKLY` uses `day_of_week`, `MONTHLY` `day_of_month`, `YEARLY` both day and `month_of_year`. Pending is computed (`ACTIVE` and `next_due_at <= now`).
 
-**Deferred FKs** on the `transactions ↔ debts` cycle:
+### debts, persons
 
-```sql
-transactions.debt_id              DEFERRABLE INITIALLY DEFERRED
-debts.origin_transaction_id       DEFERRABLE INITIALLY DEFERRED
-```
-
-Two inserts in one `BEGIN…COMMIT`; FK validated at commit.
-
-**Schema versioning.** A small `schema_meta(key, value)` table holds at least `version` and a per-install `device_id`. Useful for future sync; trivial to add now, painful to retrofit later.
+Unchanged from v1. A debt is a relationship with a person; the money moves as `DEBT_*` rows. Remaining is computed; `status` is user-set so forgiveness is possible. Persons are unique case-insensitively among non-archived.
 
 ---
 
-## Indices
+## Capture and sync
 
-```sql
-CREATE INDEX tx_recorded_at        ON transactions(recorded_at DESC);
-CREATE INDEX tx_from_recorded      ON transactions(from_account_id, recorded_at DESC);
-CREATE INDEX tx_to_recorded        ON transactions(to_account_id,   recorded_at DESC);
-CREATE INDEX tx_category_recorded  ON transactions(category_id,     recorded_at DESC)
-                                   WHERE category_id  IS NOT NULL;
-CREATE INDEX tx_debt               ON transactions(debt_id)         WHERE debt_id      IS NOT NULL;
-CREATE INDEX tx_recurring          ON transactions(recurring_id)    WHERE recurring_id IS NOT NULL;
-CREATE INDEX tx_kind_recorded      ON transactions(kind, recorded_at DESC);
-CREATE INDEX recurring_due         ON recurring_schedules(status, next_due_at);
-CREATE INDEX debts_status_person   ON debts(status, person_id);
-```
+These tables exist; the features writing to them arrive with the "Auto-capture & quick entry" project.
 
----
+| table | holds |
+|---|---|
+| `captures` | Every signal heard (`SMS`, `NOTIFICATION`, `RECEIPT`, `SHARE`, `IMPORT`) and what became of it (`DRAFT`, `FILED`, `DISMISSED`, `DUPLICATE`, `IGNORED`). The parser's proposal (kind, amount, payee, category, confidence), the reported balance, the bank's reference, and a content hash. Points at a ledger **group**. Unique on `(channel, content_hash)`. `raw_text` is purged after 90 days |
+| `account_sources` | Sender id or app package, plus optional last digits → account. A NULL mask is the sender's catch-all; an exact mask wins |
+| `balance_checkpoints` | What an account held per a captured message (`CAPTURE`) or a cash count (`COUNT`), with a ledger-balance-as-of query to compare. `resolved_at` once accepted or fixed |
+| `capture_rules` | sender / payee pattern / amount band → category and budget, with `confirmations`, `auto_file`, `last_corrected_at`. A correction resets trust |
+| `attachments` | Files for a ledger group (path relative to app storage). `orphans` finds files no row or live draft points at |
+| `favourites` | One-tap entry templates (expense, income or transfer shapes; amount optional) |
 
-## Worked rows
-
-| operation                  | kind             | from   | to     | category | debt | recurring |
-|----------------------------|------------------|--------|--------|----------|------|-----------|
-| Salary into Bank           | `INCOME`         | NULL   | Bank   | Salary   | NULL | NULL      |
-| Allocate Bank → Food       | `ALLOCATION`     | Bank   | Food   | NULL     | NULL | NULL      |
-| Move Fun → Food            | `REALLOCATION`   | Fun    | Food   | NULL     | NULL | NULL      |
-| Lunch from Food            | `EXPENSE`        | Food   | NULL   | Food     | NULL | NULL      |
-| Rent from Bank             | `EXPENSE`        | Bank   | NULL   | Rent     | NULL | NULL      |
-| Bank → Savings             | `TRANSFER`       | Bank   | Saving | NULL     | NULL | NULL      |
-| Borrow 8,000 from Ahmed    | `DEBT_BORROW`    | NULL   | Bank   | NULL     | 42   | NULL      |
-| Repay Ahmed 2,000          | `DEBT_REPAY_OUT` | Bank   | NULL   | NULL     | 42   | NULL      |
-| Lend 5,000 to Sara         | `DEBT_LEND`      | Bank   | NULL   | NULL     | 51   | NULL      |
-| Receive 3,000 from Sara    | `DEBT_REPAY_IN`  | NULL   | Bank   | NULL     | 51   | NULL      |
-| Netflix recurring fires    | `EXPENSE`        | Bank   | NULL   | Subs     | NULL | 7         |
-
-Borrow and lend are two-row inserts inside one deferred-FK transaction: the transaction, plus the `debts` row pointing back via `origin_transaction_id`.
+**Duplicates.** The same reference is the same payment. Otherwise, the same amount and account close in time from a *different* channel is the same payment unless the reported balances differ; one channel never merges with itself unless the text is identical.
 
 ---
+
+## Delete policies
+
+Default `RESTRICT`. Exceptions: `transactions.category_id`, `transactions.recurring_id`, `assignments.recurring_id`, `categories.default_envelope_id`, captures' and rules' and favourites' category/envelope links → `SET NULL`. `account_sources`, `balance_checkpoints` and `favourites` cascade with their account. Accounts, envelopes, custom categories and persons are archived, not deleted.
 
 ## Decisions
 
-- **Single-row transactions, not double-entry.** We don't need split transactions or an audit ledger; the simpler shape is enough.
-- **`kind` stored, not derived.** DB-enforced row shapes beat re-deriving at every read.
-- **Computed balances, not materialised.** `SELECT SUM(...)` is fast at this volume; eliminates a class of consistency bugs.
-- **No instances table for recurring.** Skipped firings aren't surfaced.
-- **UUIDv7 `BLOB(16)` ids.** Cheap to retrofit sync later; 16 bytes vs 36 for TEXT UUIDs.
-- **Allocation has no category.** Budgets are envelopes; categories tag real spend. Allocation reads as a transfer between accounts.
-- **Attachments deferred.** Additive `attachments` table when needed.
-- **Hard delete with confirm**, except `archived_at` on `accounts`, `categories` (customs only), and `persons` — entities whose pickers would otherwise rot.
-- **`status` on debts is user-set**, allowing forgiveness.
+- **Single-row transactions, not double-entry**; groups tie multi-row operations together.
+- **`kind` stored, not derived**, and shape-checked by the database.
+- **Budgets outside the ledger.** An assignment isn't a movement of money, so it doesn't live in the table of movements of money.
+- **No migrations before launch.** The pre-launch policy is a fresh install. After the first Play upload every change needs a `.sqm` migration.
 - **Settings live in Proto DataStore**, not here.

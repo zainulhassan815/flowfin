@@ -1,8 +1,8 @@
 # Schema v2 — design
 
-Status: **proposed**, 2026-11-28. Tickets: FLO-78 (envelope model), FLO-79 (capture schema),
-and the "Stay in sync" milestone (FLO-102…108). Replaces parts of [`data-model.md`](data-model.md)
-once implemented; that doc is updated in the same change.
+Status: **implemented** (schema and the existing screens), 2026-11-28. Tickets: FLO-78 (envelope
+model), FLO-79 (capture schema), and the "Stay in sync" milestone (FLO-102…108). The schema as
+built is described in [`data-model.md`](data-model.md); this doc keeps the why and the stress test.
 
 The goal in one line: **the ledger keeps itself in sync with the user's real money, and the
 user approves rather than types.** Every change below serves that, or protects it.
@@ -370,3 +370,28 @@ entry and its SMS.
 7. Checkpoints observe, they never set. Differences are fixed with explicit rows.
 8. Opening balances are dated; earlier rows are history.
 9. Raw message text is purged after 90 days.
+
+---
+
+## 7. Where the build differs from this design
+
+Found while implementing; none changes a decision above.
+
+- **Cash counts aren't captures.** `captures.channel` has no `COUNT`; a count is a
+  `balance_checkpoints` row with `source = COUNT`, which is all it ever needed to be.
+- **Adjustments don't count toward net change.** Like transfers they're excluded from
+  `netChangeInRange` and the ledger's month net: they correct a balance, they aren't money
+  coming or going. They still move the account's balance.
+- **Funding schedules still wait to be paid.** An `ASSIGN` schedule shows as pending like
+  before and fires an assignment when paid. Whether they belong in the Recurring tab at all is
+  FLO-62.
+- **Add budget asks which categories it covers**, instead of which account funds it. Choosing a
+  category another budget covers moves it.
+- **A recurring expense's budget comes from its category**; the form has no budget picker yet.
+- **Budget detail reuses Account detail's screen.** The strip shows money assigned in this month
+  against money spent; the funding history itself isn't listed yet (FLO-35).
+- **Add account doesn't ask subtype or "include in budget" yet.** New accounts are `BANK`,
+  in-budget, opening balance as of now. Onboarding (FLO-21) is the natural place to ask.
+- **Seeds anchor openings to their history.** `:devtools` creates accounts and budgets "now"
+  then writes months of rows behind them; two debug-only queries pull each opening and start
+  back to the earliest seeded row so that history counts.
