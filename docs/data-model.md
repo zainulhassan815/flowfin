@@ -1,5 +1,7 @@
 # FlowFin — data model
 
+> **Being redesigned.** [`schema-v2.md`](schema-v2.md) replaces budget-as-account with envelopes, and adds capture and balance-check tables. This doc describes v1 until that lands.
+
 Six tables. Money is a single ledger (`transactions`); everything else is a relationship pointing at it. Balances are computed.
 
 ## Principles
