@@ -42,10 +42,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.flowfin.core.designsystem.component.FlowFinButton
 import com.flowfin.core.designsystem.component.FlowFinHeroAmount
-import com.flowfin.core.designsystem.component.FlowFinModalBottomSheet
-import com.flowfin.core.designsystem.component.FlowFinOutlinedButton
+import com.flowfin.core.designsystem.component.FlowFinConfirmSheet
 import com.flowfin.core.designsystem.component.FlowFinPageHeader
 import com.flowfin.core.designsystem.component.FlowFinScreenScaffold
 import com.flowfin.core.designsystem.component.TransactionKind as RowKind
@@ -94,7 +92,11 @@ fun TransactionDetailScreen(
   }
 
   if (confirmDelete && content != null) {
-    DeleteConfirmSheet(
+    FlowFinConfirmSheet(
+      title = stringResource(R.string.tx_detail_delete_title),
+      body = stringResource(R.string.tx_detail_delete_body),
+      confirmLabel = stringResource(R.string.tx_detail_delete_confirm),
+      dismissLabel = stringResource(R.string.tx_detail_delete_cancel),
       onConfirm = {
         confirmDelete = false
         onConfirmDelete()
@@ -231,48 +233,6 @@ private fun IconTile(image: ImageVector, tint: Color, size: Dp, corner: Dp, icon
       modifier = Modifier.size(icon),
       tint = tint,
     )
-  }
-}
-
-@Composable
-private fun DeleteConfirmSheet(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-  val palette = FlowFinTheme.colors
-  FlowFinModalBottomSheet(onDismissRequest = onDismiss) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(start = HORIZONTAL, end = HORIZONTAL, bottom = 32.dp, top = 6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      IconTile(image = FlowFinIcons.Alert, tint = palette.negative, size = 52.dp, corner = 14.dp, icon = 22.dp)
-      Text(
-        text = stringResource(R.string.tx_detail_delete_title),
-        modifier = Modifier.padding(top = 16.dp),
-        style = FlowFinTheme.typography.h2,
-        color = palette.text,
-      )
-      Text(
-        text = stringResource(R.string.tx_detail_delete_body),
-        modifier = Modifier.padding(top = 10.dp),
-        style = FlowFinTheme.typography.body.copy(fontSize = 14.sp),
-        color = palette.textSoft,
-        textAlign = TextAlign.Center,
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        FlowFinOutlinedButton(
-          onClick = onDismiss,
-          text = stringResource(R.string.tx_detail_delete_cancel),
-          modifier = Modifier.weight(1f),
-        )
-        FlowFinButton(
-          onClick = onConfirm,
-          text = stringResource(R.string.tx_detail_delete_confirm),
-          destructive = true,
-          modifier = Modifier.weight(1f),
-        )
-      }
-    }
   }
 }
 

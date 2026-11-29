@@ -1,6 +1,7 @@
 package com.flowfin.core.data.di
 
 import com.flowfin.core.data.AccountRepositoryImpl
+import com.flowfin.core.data.BackupRepositoryImpl
 import com.flowfin.core.data.CategoryRepositoryImpl
 import com.flowfin.core.data.DebtRepositoryImpl
 import com.flowfin.core.data.EnvelopeRepositoryImpl
@@ -12,6 +13,7 @@ import com.flowfin.core.data.UserSettingsSerializer
 import com.flowfin.core.data.TransactionRepositoryImpl
 import com.flowfin.core.data.UuidV7Generator
 import com.flowfin.core.domain.repository.AccountRepository
+import com.flowfin.core.domain.repository.BackupRepository
 import com.flowfin.core.domain.repository.CategoryRepository
 import com.flowfin.core.domain.repository.DebtRepository
 import com.flowfin.core.domain.repository.EnvelopeRepository
@@ -66,6 +68,7 @@ val dataModule = module {
   single<SettingsRepository> { SettingsRepositoryImpl(get()) }
   single<RecurringRepository> { RecurringRepositoryImpl(get(), get(), get(), get()) }
   single<EnvelopeRepository> { EnvelopeRepositoryImpl(get(), get(), get(), get()) }
+  single<BackupRepository> { BackupRepositoryImpl(androidContext(), get(), get(), get(), get()) }
 
   factory { RecordTransaction(get(), get(), get(), get()) }
   factory { CreateRealAccount(get(), get()) }

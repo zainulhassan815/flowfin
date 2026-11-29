@@ -1,6 +1,7 @@
 package com.flowfin
 
 import android.app.Application
+import com.flowfin.core.data.applyPendingRestore
 import com.flowfin.core.data.di.dataModule
 import com.flowfin.core.database.databaseModule
 import com.flowfin.core.domain.repository.CategoryRepository
@@ -14,6 +15,7 @@ import com.flowfin.feature.recurring.di.recurringModule
 import com.flowfin.feature.reports.di.reportsModule
 import com.flowfin.feature.settings.di.settingsModule
 import com.flowfin.feature.transactions.di.transactionsModule
+import com.flowfin.backup.BackupSchedule
 import com.flowfin.notifications.NotificationSchedule
 import com.flowfin.notifications.Notifier
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +32,8 @@ import org.koin.core.logger.Level
 class FlowFinApp : Application() {
   override fun onCreate() {
     super.onCreate()
+    // Before Koin: nothing may open the database while a restore swaps it in.
+    applyPendingRestore(this)
     val koin = startKoin {
       androidLogger(Level.INFO)
       androidContext(this@FlowFinApp)
@@ -52,6 +56,14 @@ class FlowFinApp : Application() {
         .map { it.notificationsEnabled to it.dailyReminderTime }
         .distinctUntilChanged()
         .collect { (enabled, at) -> NotificationSchedule.sync(this@FlowFinApp, enabled, at) }
+    }
+    scope.launch {
+      // The worker stamps lastBackupAt and reads the folder when it runs, so only the
+      // frequency decides the schedule.
+      koin.get<SettingsRepository>().observe()
+        .map { it.autoBackup?.frequency }
+        .distinctUntilChanged()
+        .collect { BackupSchedule.sync(this@FlowFinApp, it) }
     }
   }
 }

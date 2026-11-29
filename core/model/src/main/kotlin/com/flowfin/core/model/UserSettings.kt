@@ -1,5 +1,6 @@
 package com.flowfin.core.model
 
+import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalTime
 import kotlinx.serialization.Serializable
 
@@ -42,6 +43,10 @@ data class UserSettings(
    * and a second DataStore to hold them would be more wiring than state.
    */
   val alertsFired: Map<String, String> = emptyMap(),
+  /** Null means automatic backup is off. */
+  val autoBackup: AutoBackup? = null,
+  /** When the automatic backup last succeeded — Settings shows it, so a stalled one is visible. */
+  val lastBackupAt: Instant? = null,
 ) {
   /** Whether anything needs scheduling at all. */
   val notificationsEnabled: Boolean

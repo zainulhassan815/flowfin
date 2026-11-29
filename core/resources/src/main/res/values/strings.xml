@@ -650,4 +650,42 @@
   <string name="settings_app_lock_sub">Ask for your screen unlock when you open Vessel</string>
   <string name="settings_app_lock_unavailable">Set a screen lock on this device to use it here.</string>
 
+  <!-- Backup and restore (FLO-53) -->
+  <string name="settings_section_data">Your data</string>
+  <string name="settings_backup_now">Back up now</string>
+  <string name="settings_backup_now_sub">Save everything to a file you choose</string>
+  <string name="settings_auto_backup">Automatic backup</string>
+  <string name="settings_auto_backup_sub_off">Save a copy to a folder, daily or weekly</string>
+  <string name="settings_auto_backup_sub_waiting">The first copy is saved within the day</string>
+  <string name="settings_auto_backup_sub_last">Last saved %1$s</string>
+  <string name="settings_auto_backup_off">Off</string>
+  <string name="settings_auto_backup_daily">Daily</string>
+  <string name="settings_auto_backup_weekly">Weekly</string>
+  <string name="settings_auto_backup_explainer">You pick the folder. Pick one on Google Drive and the copy leaves this phone too. The newest 7 are kept.</string>
+  <string name="settings_auto_backup_change_folder">Change folder</string>
+  <string name="settings_restore">Restore from a backup</string>
+  <string name="settings_restore_sub">Replace what\'s here with a backup file</string>
+  <string name="settings_undo_restore">Undo the last restore</string>
+  <string name="settings_undo_restore_sub">Put back what was here before %1$s</string>
+  <string name="backup_saved">Backup saved</string>
+  <string name="backup_failed">Couldn\'t save the backup. Try another place.</string>
+  <string name="restore_confirm_title">Replace everything with this backup?</string>
+  <string name="restore_confirm_body">This backup is from %1$s and holds %2$s and %3$s. Everything on this phone now is replaced, and Vessel restarts to finish. You can undo it afterwards in Settings.</string>
+  <plurals name="restore_accounts">
+    <item quantity="one">%1$d account</item>
+    <item quantity="other">%1$d accounts</item>
+  </plurals>
+  <plurals name="restore_entries">
+    <item quantity="one">%1$d entry</item>
+    <item quantity="other">%1$d entries</item>
+  </plurals>
+  <string name="restore_confirm">Restore</string>
+  <string name="restore_not_a_backup">That file isn\'t a Vessel backup.</string>
+  <string name="restore_newer_version">That backup is from a newer Vessel. Update the app, then restore it.</string>
+  <string name="restore_damaged">That backup is damaged and can\'t be restored.</string>
+  <string name="restore_failed">Couldn\'t restore. Nothing on this phone was changed.</string>
+  <string name="undo_restore_title">Undo the restore?</string>
+  <string name="undo_restore_body">Vessel goes back to what was here before the restore on %1$s. Anything entered since then is lost. Vessel restarts to finish.</string>
+  <string name="undo_restore_confirm">Undo restore</string>
+
 </resources>
