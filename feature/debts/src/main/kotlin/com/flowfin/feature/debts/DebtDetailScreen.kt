@@ -40,8 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flowfin.core.designsystem.component.FlowFinButton
 import com.flowfin.core.designsystem.component.FlowFinHeroAmount
-import com.flowfin.core.designsystem.component.FlowFinModalBottomSheet
-import com.flowfin.core.designsystem.component.FlowFinOutlinedButton
+import com.flowfin.core.designsystem.component.FlowFinConfirmSheet
 import com.flowfin.core.designsystem.component.FlowFinPageHeader
 import com.flowfin.core.designsystem.component.FlowFinPersonAvatar
 import com.flowfin.core.designsystem.component.FlowFinProgressBar
@@ -102,7 +101,11 @@ fun DebtDetailScreen(
   }
 
   if (confirmDelete && content != null) {
-    DeleteConfirmSheet(
+    FlowFinConfirmSheet(
+      title = stringResource(R.string.debt_detail_delete_title),
+      body = stringResource(R.string.debt_detail_delete_body),
+      confirmLabel = stringResource(R.string.debt_detail_delete_confirm),
+      dismissLabel = stringResource(R.string.action_back),
       onConfirm = {
         confirmDelete = false
         onConfirmDelete()
@@ -293,37 +296,6 @@ private fun SecondaryActions(state: DebtDetailUiState.Content, onToggleSettled: 
       ),
       onClick = onToggleSettled,
     )
-  }
-}
-
-@Composable
-private fun DeleteConfirmSheet(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-  val palette = FlowFinTheme.colors
-  FlowFinModalBottomSheet(onDismissRequest = onDismiss) {
-    Column(Modifier.padding(horizontal = HORIZONTAL, vertical = 8.dp)) {
-      Text(
-        text = stringResource(R.string.debt_detail_delete_title),
-        style = FlowFinTheme.typography.h2,
-        color = palette.text,
-      )
-      Text(
-        text = stringResource(R.string.debt_detail_delete_body),
-        modifier = Modifier.padding(top = 8.dp),
-        style = FlowFinTheme.typography.body.copy(fontSize = 14.sp),
-        color = palette.textSoft,
-      )
-      FlowFinButton(
-        text = stringResource(R.string.debt_detail_delete_confirm),
-        onClick = onConfirm,
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-        destructive = true,
-      )
-      FlowFinOutlinedButton(
-        text = stringResource(R.string.action_back),
-        onClick = onDismiss,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
-      )
-    }
   }
 }
 
