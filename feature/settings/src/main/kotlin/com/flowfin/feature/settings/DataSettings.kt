@@ -2,7 +2,9 @@
 
 package com.flowfin.feature.settings
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -76,10 +78,8 @@ internal fun DataSection(
     val frequency = pickingFolderFor
     if (uri != null && frequency != null) {
       // Kept across restarts, or the worker loses the folder with the process.
-      context.contentResolver.takePersistableUriPermission(
-        uri,
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-      )
+      context.contentResolver.takePersistableUriPermission(uri, FOLDER_ACCESS)
+      state.autoBackup?.folder?.takeIf { it != uri.toString() }?.let { context.releaseFolder(it) }
       onAutoBackupChange(AutoBackup(frequency, uri.toString()))
     }
     pickingFolderFor = null
@@ -160,7 +160,10 @@ internal fun DataSection(
       onSelect = { frequency ->
         autoBackupSheet = false
         when {
-          frequency == null -> onAutoBackupChange(null)
+          frequency == null -> {
+            current?.let { context.releaseFolder(it.folder) }
+            onAutoBackupChange(null)
+          }
           current == null -> pickFolderFor(frequency)
           else -> onAutoBackupChange(current.copy(frequency = frequency))
         }
@@ -174,6 +177,14 @@ internal fun DataSection(
 }
 
 private const val MIME_ZIP = "application/zip"
+private const val FOLDER_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+/** Gives back access to a folder automatic backup no longer writes to. Android caps how
+ *  many grants an app holds, and keeping one that's unused is access nobody asked for.
+ *  A grant that's already gone (revoked in system settings) throws; nothing to undo. */
+private fun Context.releaseFolder(folder: String) {
+  runCatching { contentResolver.releasePersistableUriPermission(Uri.parse(folder), FOLDER_ACCESS) }
+}
 private val HORIZONTAL = 24.dp
 
 private fun BackupFrequency?.labelRes(): Int = when (this) {

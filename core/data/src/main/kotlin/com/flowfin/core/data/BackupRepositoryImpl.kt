@@ -69,6 +69,8 @@ internal class BackupRepositoryImpl(
       Either.catch {
         move(snapshot(db, context.getDatabasePath(DATABASE_NAME), work, open), File(dir, PREVIOUS))
         move(File(dir, INCOMING), File(dir, PENDING))
+        work.deleteRecursively()
+        Unit
       }.mapLeft(BackupError::Unexpected).bind()
     }.onLeft { File(dir, INCOMING).delete() }
   }
