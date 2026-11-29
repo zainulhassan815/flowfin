@@ -390,8 +390,10 @@ Found while implementing; none changes a decision above.
 - **A recurring expense's budget comes from its category**; the form has no budget picker yet.
 - **Budget detail reuses Account detail's screen.** The strip shows money assigned in this month
   against money spent; the funding history itself isn't listed yet (FLO-35).
-- **Add account doesn't ask subtype or "include in budget" yet.** New accounts are `BANK`,
-  in-budget, opening balance as of now. Onboarding (FLO-21) is the natural place to ask.
+- **Add account asks the type, "count toward my budget", and the balance's date** (FLO-109).
+  Savings default out of the budget. Home's available balance counts only in-budget accounts;
+  the account list and Accounts' total holdings count all of them. There's no Unassigned
+  figure yet (FLO-95).
 - **Seeds anchor openings to their history.** `:devtools` creates accounts and budgets "now"
   then writes months of rows behind them; two debug-only queries pull each opening and start
   back to the earliest seeded row so that history counts.

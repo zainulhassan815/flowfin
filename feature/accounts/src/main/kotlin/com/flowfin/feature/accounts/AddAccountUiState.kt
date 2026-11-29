@@ -1,63 +1,76 @@
 package com.flowfin.feature.accounts
 
 import androidx.annotation.StringRes
+import com.flowfin.core.model.AccountSubtype
 import com.flowfin.core.model.Money
+import com.flowfin.core.model.inBudgetByDefault
 import com.flowfin.core.resources.R
 import com.flowfin.core.ui.CalculatorState
-
-/**
- * A real account's "kind" — a creation-time preset, not a stored field. It seeds the
- * icon, colour, and name hint; [com.flowfin.core.model.Account] only persists the
- * resulting `icon`/`color`.
- */
-enum class AccountKind { Bank, Cash, Mobile }
+import kotlinx.datetime.LocalDate
 
 @get:StringRes
-val AccountKind.labelRes: Int
+val AccountSubtype.labelRes: Int
   get() = when (this) {
-    AccountKind.Bank -> R.string.account_kind_bank
-    AccountKind.Cash -> R.string.account_kind_cash
-    AccountKind.Mobile -> R.string.account_kind_mobile
+    AccountSubtype.BANK -> R.string.account_kind_bank
+    AccountSubtype.CASH -> R.string.account_kind_cash
+    AccountSubtype.WALLET -> R.string.account_kind_mobile
+    AccountSubtype.CARD -> R.string.account_kind_card
+    AccountSubtype.SAVINGS -> R.string.account_kind_savings
+    AccountSubtype.OTHER -> R.string.account_kind_other
   }
 
 @get:StringRes
-val AccountKind.nameHintRes: Int
+val AccountSubtype.nameHintRes: Int
   get() = when (this) {
-    AccountKind.Bank -> R.string.add_account_name_hint_bank
-    AccountKind.Cash -> R.string.add_account_name_hint_cash
-    AccountKind.Mobile -> R.string.add_account_name_hint_mobile
+    AccountSubtype.BANK -> R.string.add_account_name_hint_bank
+    AccountSubtype.CASH -> R.string.add_account_name_hint_cash
+    AccountSubtype.WALLET -> R.string.add_account_name_hint_mobile
+    AccountSubtype.CARD -> R.string.add_account_name_hint_card
+    AccountSubtype.SAVINGS -> R.string.add_account_name_hint_savings
+    AccountSubtype.OTHER -> R.string.add_account_name_hint_other
   }
 
-/** Resolved by `categoryIcon` / `categoryColor` in core:ui. */
-val AccountKind.iconKey: String
+/** Resolved by `categoryIcon` / `categoryColor` in core:ui. The type seeds the icon
+ *  and colour; the colour can then be changed, the icon follows the type. */
+val AccountSubtype.iconKey: String
   get() = when (this) {
-    AccountKind.Bank -> "bank"
-    AccountKind.Cash -> "wallet"
-    AccountKind.Mobile -> "mobile"
+    AccountSubtype.BANK -> "bank"
+    AccountSubtype.CASH -> "wallet"
+    AccountSubtype.WALLET -> "mobile"
+    AccountSubtype.CARD -> "card"
+    AccountSubtype.SAVINGS -> "savings"
+    AccountSubtype.OTHER -> "other"
   }
 
-val AccountKind.colorKey: String
+val AccountSubtype.colorKey: String
   get() = when (this) {
-    AccountKind.Bank -> "bank"
-    AccountKind.Cash -> "cash"
-    AccountKind.Mobile -> "mobile"
+    AccountSubtype.BANK -> "bank"
+    AccountSubtype.CASH -> "cash"
+    AccountSubtype.WALLET -> "mobile"
+    AccountSubtype.CARD -> "subs"
+    AccountSubtype.SAVINGS -> "salary"
+    AccountSubtype.OTHER -> "other"
   }
 
 /** [Blank] only disables Save (no scary error); [Taken] surfaces an inline message. */
 enum class NameError { Blank, Taken }
 
 /**
- * The Add-Account form. [name]/[kind]/[balance] are the editable inputs; [nameError]
- * is recomputed live in the ViewModel against existing accounts. [balance] is the raw
- * major-unit text the user types (parsed to [com.flowfin.core.model.Money] on save).
+ * The Add-Account form. [nameError] is recomputed live in the ViewModel against
+ * existing accounts.
  */
 data class AddAccountUiState(
   val currency: String,
+  /** The day the form opened; the opening balance can be dated back, never forward. */
+  val today: LocalDate,
   val name: String = "",
-  val kind: AccountKind = AccountKind.Bank,
-  /** Null until the user picks one — then it overrides [AccountKind.colorKey]. */
+  val type: AccountSubtype = AccountSubtype.BANK,
+  /** Follows [type]'s default each time the type changes; the switch overrides it. */
+  val inBudget: Boolean = type.inBudgetByDefault,
+  /** The day [openingBalance] is true as of. Rows recorded before it are history. */
+  val openingDate: LocalDate = today,
+  /** Null until the user picks one — then it overrides [AccountSubtype.colorKey]. */
   val colorKey: String? = null,
-  val balance: String = "",
   val calculator: CalculatorState = CalculatorState(),
   val amountWhole: String = "0",
   val amountDecimal: String? = null,
@@ -88,4 +101,4 @@ data class AddAccountUiState(
  * teal to any eye, and two swatches you can't tell apart are two cells that do the
  * same thing.
  */
-val ACCOUNT_COLOR_KEYS = listOf("bank", "cash", "mobile", "salary", "transport", "shop", "health", "subs")
+val ACCOUNT_COLOR_KEYS = listOf("bank", "cash", "mobile", "salary", "transport", "shop", "health", "subs", "other")

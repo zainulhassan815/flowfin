@@ -248,28 +248,20 @@ FROM transactions
 WHERE recorded_at >= :startAt AND recorded_at < :endAt
 GROUP BY kind;
 
--- Net change from money flowing in and out over a range: entering is +, leaving
--- is −. Transfers between your own accounts net to zero, and adjustments are
--- corrections rather than flows, so neither counts — the same rule the ledger's
--- month net applies. Off-book
--- debt rows (no linked account — see the per-kind CHECK above) contribute 0:
--- they never touched an account, so counting them here would move this figure
--- without moving any actual balance.
+-- How much the money that counts toward the budget changed over a range: + when an
+-- amount lands in an in-budget account, − when it leaves one. Measured on the same
+-- pool as Home's available balance, so the two can't drift: income into savings
+-- doesn't count, and a transfer into savings is money leaving the pool. A transfer
+-- between two in-budget accounts nets to zero. Adjustments are corrections rather
+-- than flows, so they don't count, the same rule the ledger's month net applies.
+-- Off-book debt rows (no linked account) touch neither side.
 netChangeInRange:
 SELECT COALESCE(SUM(
-  CASE kind
-    WHEN 'INCOME'         THEN  amount_minor
-    WHEN 'REFUND'         THEN  amount_minor
-    WHEN 'DEBT_BORROW'    THEN CASE WHEN to_account_id   IS NOT NULL THEN  amount_minor ELSE 0 END
-    WHEN 'DEBT_REPAY_IN'  THEN CASE WHEN to_account_id   IS NOT NULL THEN  amount_minor ELSE 0 END
-    WHEN 'EXPENSE'        THEN -amount_minor
-    WHEN 'DEBT_LEND'      THEN CASE WHEN from_account_id IS NOT NULL THEN -amount_minor ELSE 0 END
-    WHEN 'DEBT_REPAY_OUT' THEN CASE WHEN from_account_id IS NOT NULL THEN -amount_minor ELSE 0 END
-    ELSE 0
-  END
+  CASE WHEN to_account_id   IN (SELECT id FROM accounts WHERE in_budget = 1) THEN amount_minor ELSE 0 END
+  - CASE WHEN from_account_id IN (SELECT id FROM accounts WHERE in_budget = 1) THEN amount_minor ELSE 0 END
 ), 0) AS net_minor
 FROM transactions
-WHERE recorded_at >= :startAt AND recorded_at < :endAt;
+WHERE kind != 'ADJUSTMENT' AND recorded_at >= :startAt AND recorded_at < :endAt;
 
 -- In/out flow for one account over [startAt, endAt). `in` sums rows where the
 -- account was the destination (its balance rose), `out` where it was the source

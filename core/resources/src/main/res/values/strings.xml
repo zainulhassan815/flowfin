@@ -91,10 +91,19 @@
   <!-- Add account -->
   <string name="add_account_title">New account</string>
   <string name="add_account_name_label">Account name</string>
-  <string name="add_account_name_hint_bank">e.g. HBL Savings</string>
+  <string name="add_account_name_hint_bank">e.g. HBL Current</string>
   <string name="add_account_name_hint_cash">e.g. Cash in hand</string>
   <string name="add_account_name_hint_mobile">e.g. JazzCash</string>
-  <string name="add_account_kind_label">Kind</string>
+  <string name="add_account_name_hint_card">e.g. Meezan Visa</string>
+  <string name="add_account_name_hint_savings">e.g. HBL Savings</string>
+  <string name="add_account_name_hint_other">e.g. Committee</string>
+  <string name="add_account_kind_label">Type</string>
+  <string name="add_account_in_budget">Count toward my budget</string>
+  <string name="add_account_in_budget_on">Its money can be given to budgets</string>
+  <string name="add_account_in_budget_off">Tracked, but its money isn\'t offered to budgets</string>
+  <string name="add_account_as_of_label">As of</string>
+  <string name="add_account_as_of_title">Balance as of</string>
+  <string name="add_account_as_of_hint">The opening balance is what the account held on this day. Anything recorded before it is history and doesn\'t change the balance.</string>
   <string name="add_account_balance_label">Opening balance</string>
   <string name="add_account_submit">Add account</string>
   <!-- Inline error when the name collides with an existing active account. -->
@@ -155,6 +164,9 @@
   <string name="account_kind_bank">Bank</string>
   <string name="account_kind_cash">Cash</string>
   <string name="account_kind_mobile">Mobile</string>
+  <string name="account_kind_card">Card</string>
+  <string name="account_kind_savings">Savings</string>
+  <string name="account_kind_other">Other</string>
 
   <!-- Accounts list (tab) -->
   <string name="accounts_title">Accounts</string>
