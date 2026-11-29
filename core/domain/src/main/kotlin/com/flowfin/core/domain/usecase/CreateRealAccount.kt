@@ -8,6 +8,7 @@ import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.model.Account
 import com.flowfin.core.model.AccountSubtype
 import com.flowfin.core.model.Money
+import com.flowfin.core.model.inBudgetByDefault
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 
@@ -24,7 +25,7 @@ class CreateRealAccount(
   suspend operator fun invoke(
     name: String,
     subtype: AccountSubtype = AccountSubtype.BANK,
-    inBudget: Boolean = subtype != AccountSubtype.SAVINGS,
+    inBudget: Boolean = subtype.inBudgetByDefault,
     currency: String = "PKR",
     openingBalance: Money = Money.ZERO,
     openingBalanceAt: Instant? = null,

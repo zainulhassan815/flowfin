@@ -9,6 +9,10 @@ package com.flowfin.core.model
  *  to read a message: a CARD's reported figure is available limit, not balance. */
 enum class AccountSubtype { BANK, CASH, WALLET, CARD, SAVINGS, OTHER }
 
+/** Whether a new account of this type counts toward the budget unless the user says
+ *  otherwise: savings are put away, so their money isn't offered to envelopes. */
+val AccountSubtype.inBudgetByDefault: Boolean get() = this != AccountSubtype.SAVINGS
+
 enum class CategoryScope { EXPENSE, INCOME }
 
 enum class DebtDirection { I_OWE, OWED_TO_ME }

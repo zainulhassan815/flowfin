@@ -133,7 +133,8 @@ class HomeViewModel(
 
     // Accounts hold all the money; budgets are labels on part of it. So the headline
     // is the accounts alone, and "allocated" is the share of it budgets still hold.
-    val total = balances.fold(Money.ZERO) { sum, b -> sum + b.balance }
+    val total = availableBalance(balances)
+    val held = balances.fold(Money.ZERO) { sum, b -> sum + b.balance }
     val budgetSum = budgets.fold(Money.ZERO) { sum, b -> sum + b.balance }
 
     return HomeUiState.Content(
@@ -142,7 +143,7 @@ class HomeViewModel(
       totalDecimal = money.fraction(total),
       allocated = money.displayWhole(budgetSum),
       aside = heroAside(total, net, daysSinceStart(balances)),
-      realTotal = money.displayWhole(total),
+      realTotal = money.displayWhole(held),
       realAccounts = balances.map { it.toCardUi(money) },
       budgetTotal = money.displayWhole(budgetSum),
       budgetAccounts = budgets.map { it.toCardUi(money) },
@@ -233,6 +234,14 @@ class HomeViewModel(
         )
       }
 }
+
+/**
+ * The headline: what the in-budget accounts hold. An account kept out of the budget
+ * (savings, usually) is still listed with the others, but its money isn't available
+ * to spend, so it doesn't count here.
+ */
+internal fun availableBalance(balances: List<AccountBalance>): Money =
+  balances.filter { it.account.inBudget }.fold(Money.ZERO) { sum, b -> sum + b.balance }
 
 private const val RECENT_LIMIT = 20L
 private const val STOP_TIMEOUT_MS = 5_000L

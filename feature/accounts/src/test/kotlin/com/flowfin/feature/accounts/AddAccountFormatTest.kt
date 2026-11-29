@@ -1,5 +1,6 @@
 package com.flowfin.feature.accounts
 
+import com.flowfin.core.model.AccountSubtype
 import com.flowfin.core.model.Money
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,9 +30,9 @@ class AddAccountFormatTest {
   }
 
   @Test
-  fun `kind maps to the stored icon and colour keys`() {
-    assertEquals("bank" to "bank", AccountKind.Bank.iconKey to AccountKind.Bank.colorKey)
-    assertEquals("wallet" to "cash", AccountKind.Cash.iconKey to AccountKind.Cash.colorKey)
-    assertEquals("mobile" to "mobile", AccountKind.Mobile.iconKey to AccountKind.Mobile.colorKey)
+  fun `type maps to the stored icon and colour keys`() {
+    assertEquals("bank" to "bank", AccountSubtype.BANK.iconKey to AccountSubtype.BANK.colorKey)
+    assertEquals("wallet" to "cash", AccountSubtype.CASH.iconKey to AccountSubtype.CASH.colorKey)
+    assertEquals("mobile" to "mobile", AccountSubtype.WALLET.iconKey to AccountSubtype.WALLET.colorKey)
   }
 }

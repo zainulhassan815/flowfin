@@ -6,6 +6,8 @@ import arrow.core.Either
 import com.flowfin.core.domain.repository.AccountRepository
 import com.flowfin.core.domain.usecase.CreateRealAccount
 import com.flowfin.core.model.Account
+import com.flowfin.core.model.AccountSubtype
+import com.flowfin.core.model.inBudgetByDefault
 import com.flowfin.core.model.Money
 import com.flowfin.core.designsystem.component.CalculatorKey
 import com.flowfin.core.ui.press
@@ -19,20 +21,29 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
 
 /**
  * Drives the Add-Account form. The name's uniqueness is checked live against the
  * active accounts (the same rule `CreateRealAccount` enforces, surfaced before save
- * so the duplicate shows inline). Save maps the chosen [AccountKind] to icon/colour
- * and delegates to [CreateRealAccount].
+ * so the duplicate shows inline). Save passes the chosen type, budget flag and
+ * opening date to [CreateRealAccount], with the type's icon and the chosen colour.
  */
 class AddAccountViewModel(
   private val createRealAccount: CreateRealAccount,
   accounts: AccountRepository,
   private val money: MoneyFormatter,
+  clock: Clock,
+  private val zone: TimeZone,
 ) : ViewModel() {
 
-  private val form = MutableStateFlow(AddAccountUiState(currency = money.symbol))
+  private val form = MutableStateFlow(
+    AddAccountUiState(currency = money.symbol, today = clock.now().toLocalDateTime(zone).date),
+  )
 
   private val effectChannel = Channel<AddAccountEffect>(Channel.BUFFERED)
   val effects = effectChannel.receiveAsFlow()
@@ -50,7 +61,13 @@ class AddAccountViewModel(
 
   fun onNameChange(text: String) = form.update { it.copy(name = text) }
 
-  fun onSelectKind(kind: AccountKind) = form.update { it.copy(kind = kind) }
+  /** A new type brings its own budget default: picking Savings turns the switch off. */
+  fun onSelectType(type: AccountSubtype) = form.update { it.copy(type = type, inBudget = type.inBudgetByDefault) }
+
+  fun onInBudgetChange(inBudget: Boolean) = form.update { it.copy(inBudget = inBudget) }
+
+  /** A balance can't be "as of" a day that hasn't happened; a future pick lands on today. */
+  fun onPickOpeningDate(date: LocalDate) = form.update { it.copy(openingDate = minOf(date, it.today)) }
 
   fun onSelectColor(key: String) = form.update { it.copy(colorKey = key) }
 
@@ -79,9 +96,14 @@ class AddAccountViewModel(
     viewModelScope.launch {
       val result = createRealAccount(
         name = state.name.trim(),
+        subtype = state.type,
+        inBudget = state.inBudget,
         openingBalance = state.calculator.settled().value ?: Money.ZERO,
-        color = state.colorKey ?: state.kind.colorKey,
-        icon = state.kind.iconKey,
+        // Today means now, so anything logged earlier today still counts. An earlier
+        // day means the start of it: that day's rows count, the ones before are history.
+        openingBalanceAt = state.openingDate.takeIf { it != state.today }?.atStartOfDayIn(zone),
+        color = state.colorKey ?: state.type.colorKey,
+        icon = state.type.iconKey,
       )
       when (result) {
         is Either.Right -> effectChannel.send(AddAccountEffect.NavigateBack)
