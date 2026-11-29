@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePickerDefaults
@@ -54,6 +56,7 @@ import com.flowfin.core.designsystem.component.FlowFinSheetHeader
 import com.flowfin.core.designsystem.component.SettingsAccessory
 import com.flowfin.core.designsystem.icon.FlowFinIcons
 import com.flowfin.core.designsystem.theme.FlowFinTheme
+import com.flowfin.core.model.AutoBackup
 import com.flowfin.core.model.ThemePreference
 import com.flowfin.core.resources.R
 import kotlinx.datetime.LocalTime
@@ -67,6 +70,7 @@ private val HORIZONTAL = 24.dp
 fun SettingsScreen(
   state: SettingsUiState,
   modifier: Modifier = Modifier,
+  snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
   onBack: () -> Unit = {},
   onThemeChange: (ThemePreference) -> Unit = {},
   onAppLockChange: (Boolean) -> Unit = {},
@@ -76,6 +80,12 @@ fun SettingsScreen(
   onBudgetAlertsChange: (Boolean) -> Unit = {},
   onBudgetThresholdChange: (Int) -> Unit = {},
   onCategories: () -> Unit = {},
+  onExport: (String) -> Unit = {},
+  onRestoreFileChosen: (String) -> Unit = {},
+  onConfirmRestore: () -> Unit = {},
+  onDismissRestore: () -> Unit = {},
+  onUndoRestore: () -> Unit = {},
+  onAutoBackupChange: (AutoBackup?) -> Unit = {},
 ) {
   var themeSheet by remember { mutableStateOf(false) }
   var timeSheet by remember { mutableStateOf(false) }
@@ -98,6 +108,7 @@ fun SettingsScreen(
 
   FlowFinScreenScaffold(
     modifier = modifier,
+    snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
       FlowFinPageHeader(
         title = stringResource(R.string.settings_title),
@@ -223,6 +234,16 @@ fun SettingsScreen(
           onClick = onCategories,
         )
       }
+
+      DataSection(
+        state = state,
+        onExport = onExport,
+        onRestoreFileChosen = onRestoreFileChosen,
+        onConfirmRestore = onConfirmRestore,
+        onDismissRestore = onDismissRestore,
+        onUndoRestore = onUndoRestore,
+        onAutoBackupChange = onAutoBackupChange,
+      )
 
       Spacer(Modifier.padding(top = 36.dp))
       Footer(state)
@@ -366,7 +387,7 @@ private fun ThemePreference.labelRes(): Int = when (this) {
 }
 
 @Composable
-private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
   Text(
     text = text.uppercase(),
     modifier = modifier,

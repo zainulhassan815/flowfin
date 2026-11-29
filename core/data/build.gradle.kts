@@ -19,6 +19,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.datetime)
   implementation(libs.sqldelight.coroutines)
+  implementation(libs.sqldelight.driver.android)
   implementation(libs.arrow.core)
 
   testImplementation(libs.kotlin.test)

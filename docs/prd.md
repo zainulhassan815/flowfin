@@ -1413,7 +1413,7 @@ CREATE INDEX idx_debts_type_settled ON debts(type, is_settled);
 | Data at rest | Android file-based encryption, tied to the device lock screen. The database is **not** separately encrypted by the app. |
 | Off-device copies | `allowBackup="false"` — nothing leaves the device automatically. |
 | No cloud sync | All data local. |
-| Backup files | Encrypted export (not yet built). |
+| Backup files | A zip holding a copy of the database, saved only where the user chooses (a file, or a folder for automatic backups). **Not encrypted**: anyone who has the file can read it. A passphrase is a separate decision. |
 | App lock | Device biometric or credential, gating the UI. See §10.7.1. |
 
 The first row previously read "SQLite encryption (SQLCipher)". Nothing in the app

@@ -17,3 +17,8 @@ INSERT OR REPLACE INTO schema_meta(key, value) VALUES (?, ?);
 
 selectAll:
 SELECT * FROM schema_meta;
+
+-- Writes nothing, but takes the write lock for the rest of the transaction: a backup
+-- holds it while copying the file, so no commit can land mid-copy.
+lockForWrite:
+UPDATE schema_meta SET value = value WHERE 0;

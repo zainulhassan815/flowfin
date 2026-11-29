@@ -5,6 +5,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 
+/** The database's file name under the app's databases directory. */
+const val DATABASE_NAME = "flowfin.db"
+
 /**
  * Builds the SQLite driver backing [FlowFinDatabase].
  *
@@ -14,7 +17,7 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
  */
 fun flowFinDatabaseDriver(
   context: Context,
-  fileName: String = "flowfin.db",
+  fileName: String = DATABASE_NAME,
 ): SqlDriver = AndroidSqliteDriver(
   schema = FlowFinDatabase.Schema,
   context = context,
