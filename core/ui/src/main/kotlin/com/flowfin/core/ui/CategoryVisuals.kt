@@ -59,5 +59,7 @@ fun categoryIcon(key: String?): ImageVector = when (key) {
   "bank" -> FlowFinIcons.Bank
   "wallet" -> FlowFinIcons.Wallet
   "mobile" -> FlowFinIcons.Mobile
+  "card" -> FlowFinIcons.Card
+  "savings" -> FlowFinIcons.Savings
   else -> FlowFinIcons.Other
 }
