@@ -14,7 +14,9 @@ import com.flowfin.core.database.FlowFinDatabase
 import com.flowfin.core.domain.error.BackupError
 import com.flowfin.core.domain.repository.BackupRepository
 import com.flowfin.core.model.BackupSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,15 +48,25 @@ internal class BackupRepositoryImpl(
 
   override suspend fun exportToFolder(folder: String): Either<BackupError, Unit> {
     val tree = Uri.parse(folder)
-    val doc = Either.catch {
-      val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-      DocumentsContract.createDocument(resolver, parent, MIME_ZIP, autoName())
-        ?: throw IOException("The backup folder refused a new file")
+    val doc = withContext(io) {
+      Either.catch {
+        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        DocumentsContract.createDocument(resolver, parent, MIME_ZIP, autoName())
+          ?: throw IOException("The backup folder refused a new file")
+      }
     }.getOrElse { return BackupError.Unexpected(it).left() }
-    return backupInto { resolver.openOutputStream(doc) ?: throw IOException("Can't write the backup file") }
-      // A half-written file in the folder would read as a backup that isn't one.
-      .onLeft { runCatching { DocumentsContract.deleteDocument(resolver, doc) } }
-      .onRight { runCatching { prune(tree) } }
+    // A half-written or empty file in the folder would read as a backup that isn't
+    // one — including when the worker is cancelled while waiting for the lock.
+    val discard = suspend { withContext(io + NonCancellable) { runCatching { DocumentsContract.deleteDocument(resolver, doc) } } }
+    val result = try {
+      backupInto { resolver.openOutputStream(doc) ?: throw IOException("Can't write the backup file") }
+    } catch (e: CancellationException) {
+      discard()
+      throw e
+    }
+    return result
+      .onLeft { discard() }
+      .onRight { withContext(io) { runCatching { prune(tree) } } }
   }
 
   override suspend fun inspect(source: String): Either<BackupError, BackupSummary> = locked {

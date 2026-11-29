@@ -25,6 +25,8 @@ data class SettingsUiState(
   val lastBackupAt: Instant? = null,
   /** Set while a checked backup waits for the user to confirm replacing everything. */
   val restoreCandidate: RestoreCandidate? = null,
+  /** A restore or undo is running; the app restarts when it's done. */
+  val restoring: Boolean = false,
   /** When the last restore happened, if what it replaced can still be put back. */
   val lastRestoreAt: Instant? = null,
   val versionName: String = "",

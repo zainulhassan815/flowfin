@@ -48,6 +48,7 @@ internal const val BACKUP_DIR = "backup"
 internal const val INCOMING = "incoming.db"
 internal const val PENDING = "pending.db"
 internal const val PREVIOUS = "previous.db"
+private const val MANIFEST_MAX_BYTES = 4 * 1024
 
 internal data class Manifest(val format: Int, val createdAt: Instant) {
 
@@ -136,7 +137,9 @@ internal fun readBackup(input: InputStream, dest: File): Manifest? {
   ZipInputStream(input.buffered()).use { zip ->
     generateSequence { zip.nextEntry }.forEach { entry ->
       when (entry.name) {
-        MANIFEST_ENTRY -> manifest = runCatching { Manifest.parse(zip.readBytes().decodeToString()) }.getOrNull()
+        // Read to a cap, never whole: a crafted entry can inflate to any size.
+        MANIFEST_ENTRY -> manifest = zip.readAtMost(MANIFEST_MAX_BYTES)
+          ?.let { runCatching { Manifest.parse(it.decodeToString()) }.getOrNull() }
         DB_ENTRY -> {
           dest.outputStream().use { zip.copyTo(it) }
           hasDb = true
@@ -145,6 +148,19 @@ internal fun readBackup(input: InputStream, dest: File): Manifest? {
     }
   }
   return manifest?.takeIf { hasDb }
+}
+
+/** The rest of the current entry, or null if it's longer than [limit] bytes.
+ *  (`InputStream.readNBytes` would do this but needs API 33.) */
+private fun InputStream.readAtMost(limit: Int): ByteArray? {
+  val buffer = ByteArray(limit + 1)
+  var read = 0
+  while (read < buffer.size) {
+    val count = read(buffer, read, buffer.size - read)
+    if (count < 0) break
+    read += count
+  }
+  return buffer.copyOf(read).takeIf { read <= limit }
 }
 
 /**

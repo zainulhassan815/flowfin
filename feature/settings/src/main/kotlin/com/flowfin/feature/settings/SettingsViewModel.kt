@@ -31,6 +31,12 @@ class SettingsViewModel(
 
   private val restoreCandidate = MutableStateFlow<RestoreCandidate?>(null)
 
+  // Set from the moment a restore or undo starts until the app restarts. Once a
+  // replacement is armed the app must restart into it; leaving Settings in between
+  // would clear this ViewModel, drop the restart, and let a later cold start
+  // overwrite whatever was entered meanwhile. The screen holds the user here.
+  private val restoring = MutableStateFlow(false)
+
   // Read once: a restore or its undo restarts the app, which rebuilds this.
   private val lastRestoreAt = backups.lastRestoreAt()
 
@@ -41,7 +47,8 @@ class SettingsViewModel(
     settings.observe(),
     categories.observeAll(),
     restoreCandidate,
-  ) { prefs, all, candidate ->
+    restoring,
+  ) { prefs, all, candidate, isRestoring ->
     SettingsUiState(
       theme = prefs.theme,
       appLockEnabled = prefs.appLockEnabled,
@@ -54,6 +61,7 @@ class SettingsViewModel(
       autoBackup = prefs.autoBackup,
       lastBackupAt = prefs.lastBackupAt,
       restoreCandidate = candidate,
+      restoring = isRestoring,
       lastRestoreAt = lastRestoreAt,
       versionName = appVersion.name,
       versionCode = appVersion.code,
@@ -97,11 +105,15 @@ class SettingsViewModel(
 
   fun onConfirmRestore() {
     val candidate = restoreCandidate.value ?: return
-    restoreCandidate.value = null
+    if (!restoring.compareAndSet(false, true)) return
     viewModelScope.launch {
       backups.restore(candidate.source).fold(
         // The file is checked again, so it can still turn out unusable here.
-        ifLeft = { message(it.messageRes()) },
+        ifLeft = {
+          restoring.value = false
+          restoreCandidate.value = null
+          message(it.messageRes())
+        },
         ifRight = { effectChannel.send(SettingsEffect.Restart) },
       )
     }
@@ -112,9 +124,13 @@ class SettingsViewModel(
   }
 
   fun onUndoRestore() {
+    if (!restoring.compareAndSet(false, true)) return
     viewModelScope.launch {
       backups.undoRestore().fold(
-        ifLeft = { message(R.string.restore_failed) },
+        ifLeft = {
+          restoring.value = false
+          message(R.string.restore_failed)
+        },
         ifRight = { effectChannel.send(SettingsEffect.Restart) },
       )
     }

@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -27,6 +31,9 @@ import com.flowfin.core.designsystem.theme.FlowFinTheme
  * A destructive step spelled out before it happens: an alert tile, what will be
  * lost, and a cancel / confirm pair with the confirm in the negative color.
  * Shown as a [FlowFinModalBottomSheet], so dismissing it any way cancels.
+ *
+ * [busy] is for a step that has started and must finish where the user can see it:
+ * the sheet can't be swiped, backed or tapped away, and both buttons are disabled.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,10 +44,15 @@ fun FlowFinConfirmSheet(
   dismissLabel: String,
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
+  busy: Boolean = false,
 ) {
   val palette = FlowFinTheme.colors
   val tileShape = RoundedCornerShape(14.dp)
-  FlowFinModalBottomSheet(onDismissRequest = onDismiss) {
+  val isBusy by rememberUpdatedState(busy)
+  FlowFinModalBottomSheet(
+    onDismissRequest = { if (!isBusy) onDismiss() },
+    sheetState = rememberModalBottomSheetState(confirmValueChange = { it != SheetValue.Hidden || !isBusy }),
+  ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp, top = 6.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -72,8 +84,14 @@ fun FlowFinConfirmSheet(
         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        FlowFinOutlinedButton(onClick = onDismiss, text = dismissLabel, modifier = Modifier.weight(1f))
-        FlowFinButton(onClick = onConfirm, text = confirmLabel, destructive = true, modifier = Modifier.weight(1f))
+        FlowFinOutlinedButton(onClick = onDismiss, text = dismissLabel, enabled = !busy, modifier = Modifier.weight(1f))
+        FlowFinButton(
+          onClick = onConfirm,
+          text = confirmLabel,
+          enabled = !busy,
+          destructive = true,
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }

@@ -139,6 +139,25 @@ class BackupTest {
   }
 
   @Test
+  fun `an oversized manifest is refused without being read whole`() {
+    // A valid manifest padded with 64 MiB of whitespace: it parses if read whole, and
+    // compresses to a few KB, so only the cap stops it.
+    val bytes = ByteArrayOutputStream().also { out ->
+      java.util.zip.ZipOutputStream(out).use { zip ->
+        zip.putNextEntry(java.util.zip.ZipEntry(MANIFEST_ENTRY))
+        zip.write(Manifest(FORMAT, now).toJson().encodeToByteArray())
+        val chunk = ByteArray(1 shl 20) { ' '.code.toByte() }
+        repeat(64) { zip.write(chunk) }
+        zip.closeEntry()
+        zip.putNextEntry(java.util.zip.ZipEntry(DB_ENTRY))
+        zip.write(1)
+        zip.closeEntry()
+      }
+    }.toByteArray()
+    assertNull(readBackup(ByteArrayInputStream(bytes), File(root, "incoming.db")))
+  }
+
+  @Test
   fun `a backup from a newer schema is refused before it's opened`() = runTest {
     val (file, db) = device("newer")
     val snapshot = snapshot(db, file, File(root, "work"), open)

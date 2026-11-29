@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +74,8 @@ internal fun DataSection(
   val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     uri?.let { onRestoreFileChosen(it.toString()) }
   }
-  var pickingFolderFor by remember { mutableStateOf<BackupFrequency?>(null) }
+  // Saved: the activity can be recreated while the system picker is in front.
+  var pickingFolderFor by rememberSaveable { mutableStateOf<BackupFrequency?>(null) }
   val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
     val frequency = pickingFolderFor
     if (uri != null && frequency != null) {
@@ -135,6 +137,7 @@ internal fun DataSection(
       dismissLabel = stringResource(R.string.action_back),
       onConfirm = onConfirmRestore,
       onDismiss = onDismissRestore,
+      busy = state.restoring,
     )
   }
 
@@ -144,11 +147,10 @@ internal fun DataSection(
       body = stringResource(R.string.undo_restore_body, state.lastRestoreAt.dateLabel()),
       confirmLabel = stringResource(R.string.undo_restore_confirm),
       dismissLabel = stringResource(R.string.action_back),
-      onConfirm = {
-        undoSheet = false
-        onUndoRestore()
-      },
+      // Stays up while the undo runs; the app restarts out from under it.
+      onConfirm = onUndoRestore,
       onDismiss = { undoSheet = false },
+      busy = state.restoring,
     )
   }
 
