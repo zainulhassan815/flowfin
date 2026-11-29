@@ -33,9 +33,9 @@ interface TransactionRepository {
   fun feedOfKinds(kinds: Set<TransactionKind>, limit: Long): Flow<List<Transaction>>
 
   /**
-   * Net change to the headline total over `[startAt, endAt)` — the signed sum of
-   * external flows (income/borrow/repay-in positive, expense/lend/repay-out
-   * negative). Powers Home's "this month" trend.
+   * Net change over `[startAt, endAt)` in the money in-budget accounts hold, the
+   * pool Home's available balance shows: what landed in one minus what left one.
+   * Powers Home's "this month" trend.
    */
   fun observeNetChange(startAt: Instant, endAt: Instant): Flow<Money>
 

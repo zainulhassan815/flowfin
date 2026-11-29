@@ -142,8 +142,9 @@ class TransactionsListViewModel(
   private fun TxFilter.kinds(): Set<TransactionKind>? =
     bucket?.let { b -> TransactionKind.entries.filterTo(mutableSetOf()) { it.rowKind() == b } }
 
-  /** This month's headline movement: external inflows minus outflows; internal
-   *  moves (transfers, adjustments) don't count. Mirrors `observeNetChange`. */
+  /** This month's movement across every account: external inflows minus outflows;
+   *  internal moves (transfers, adjustments) don't count. Home's trend differs on
+   *  purpose: it measures only the in-budget pool (`observeNetChange`). */
   private fun externalNet(items: List<Item>): Money =
     items.fold(Money.ZERO) { acc, item ->
       when (item.kind.rowKind()) {

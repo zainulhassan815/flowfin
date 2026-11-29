@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
@@ -82,7 +83,7 @@ fun AddAccountScreen(
   onBlurAmount: () -> Unit = {},
   onSave: () -> Unit = {},
 ) {
-  var dateSheet by remember { mutableStateOf(false) }
+  var dateSheet by rememberSaveable { mutableStateOf(false) }
   val focusManager = LocalFocusManager.current
   val focusAmount = {
     focusManager.clearFocus()
